@@ -189,6 +189,12 @@ renombrado sea real (igual que VID en el Environment).
 | WVID-04 | Grabar no cambia lo que devuelve `rollout`: igualdad exacta con y sin grabador |
 | WVID-05 | `record:` en la config arma el grabador; `--record` pisa `record.dir` |
 
+### Modelo de referencia (REACH-WM) — `ReachWorldModel`
+
+| ID | Qué verifica |
+|---|---|
+| REACH-WM-01 | Mismas constantes que `ReachEnvironment`, mismo inicio con la misma semilla y, con las mismas acciones (chunks de 1, 3 y 7), la misma observación y banderas en cada paso, incluido el corte a mitad de chunk. Exacta: en reach, imaginar = actuar |
+
 ### Por la red (WSRV) — todo world model servido por `vla-wm`
 
 Corre la suite WM contra `WorldModelClient` → `WorldModelServer(modelo)`, más:
@@ -208,7 +214,7 @@ Corre la suite WM contra `WorldModelClient` → `WorldModelServer(modelo)`, más
 |---|---|
 | WCLI-01 | `--smoke N` con `reach` sale con 0 e imprime tiempos de `encode` y `rollout` |
 | WCLI-02 | `--address` pisa `server.address`; el proceso atiende ahí |
-| WCLI-03 | Un `type` desconocido, una clave inválida o un `record:` sobre un modelo que no lo soporta: sale con un código distinto de 0 y un mensaje que nombra la clave |
+| WCLI-03 | Un bloque sin `type`, un `type` desconocido, una clave inválida o un `record:` sobre un modelo que no lo soporta: `ValueError` con un mensaje que nombra la clave o los tipos disponibles (como `vla-env`) |
 | WCLI-04 | `type: wan_libero` sin el extra `wan` da un error que incluye el comando de instalación (se prueba sin el extra instalado) |
 
 ---

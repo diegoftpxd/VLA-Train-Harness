@@ -1,0 +1,10 @@
+# Proceso WorldModel con el modelo de referencia `reach` (imagina la misma
+# dinámica que configs/env/reach.yaml). Ver docs/world-model/World Model Design.md.
+#
+#   uv run vla-wm --config configs/wm/reach.yaml --smoke 4     # probar sin Core
+#   uv run vla-wm --config configs/wm/reach.yaml               # servir
+server: { address: "tcp://127.0.0.1:5701" }
+world_model:
+  type: reach
+  max_steps: 20
+  smoke_action: [0.05, 0.05]

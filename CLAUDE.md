@@ -25,6 +25,7 @@ Todo lo local está cerrado y verificado (`fast`, `distributed`, `slow`). Lo ún
 
 **En curso — World Model (rama `WorldModel`).** Diseño en `docs/world-model/` (`World Model Design.md`, `World Model Architecture.md`, `Test World Model.md`, `World Model Implementation Plan.md`): un proceso `vla-wm` propio (paquete `vla_wm`, que no depende de `vla_core`) sirve un world model de video **preentrenado y congelado** (no se entrena en el harness). Primer modelo real: el de WoVR/RLinf sobre Wan2.2 para LIBERO. Avance:
 - ✅ **Fase 1 (`slow` verde en el nodo de cómputo, job 37400):** contrato en `vla_common.world_model` (`WorldModelSpec`, `LatentState` con `extras`/`info`, `WorldModel` con `spec`/`close`, `check_action_sequences`, `handle_world_model` con `spec`/`close`); suite WM-01…13 en `vla_common/testing/contracts/` (fábrica `make_world_model`); `vla_core.world_model` reexporta y queda con `WorldModelClient`; `FakeWorldModel` con `spec`; `Core.simulate` valida las acciones antes de `encode`. Suites COM-WM, CWM-01/03/06 y ARCH-WM-01.
+- ✅ **Fase 2:** paquete `packages/vla_wm` (depende solo de `vla-common`, `pyzmq`, `numpy`, `pyyaml`): `ReachWorldModel` (`type: reach`, imagina exactamente la dinámica de `ReachEnvironment`), `WorldModelServer`, `build_world_model` (valida las claves contra el constructor) y la CLI `vla-wm` (`--smoke`, `--address`); `vla_wm.testing.SlowWorldModel`; `configs/wm/reach.yaml`. Suites WM, REACH-WM-01, WSRV, WCLI y ARCH-WM-02/03 en `fast`.
 
 **Terminado — Core (`packages/vla_core`).** Las siete fases del plan: diseño y transporte (`CoreServer`/`dispatch_request`), componentes y clientes `DEALER` (Environment, WorldModel, Reward Model, Dataset, EpisodeStore) con sus fakes, el gateway `Core` (`reset`/`step`/`simulate`/`sample_supervised`/`get_episode`), el gancho de episodios exitosos, el manejo de fallas (timeouts, reconexión, parada de seguridad, multi-ambiente), la CLI `vla-core` con configs de ejemplo y la integración extremo a extremo con el Learner real. Pasa las suites de contrato (`fast`), `distributed` y la E2E (`slow`).
 
@@ -104,9 +105,11 @@ docs/                       # documentos de diseño, una carpeta por componente
 configs/                    # YAML de ejemplo
   core/                     # configs de Core (nuevos)
   env/                      # configs de procesos vla-env
+  wm/                       # configs de procesos vla-wm
 packages/
   vla_common/               # tipos compartidos, protocolo y contrato del Environment (SIN torch, SIN zmq)
   vla_env/                  # procesos Environment: GymEnvironment, adaptadores, EnvironmentServer, CLI vla-env (NO depende de vla_core)
+  vla_wm/                   # procesos WorldModel: ReachWorldModel, WorldModelServer, CLI vla-wm (NO depende de vla_core)
   vla_learner/              # proceso Learner (TERMINADO)
   vla_core/                 # proceso Core (TERMINADO)
     src/vla_core/

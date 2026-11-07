@@ -301,10 +301,14 @@ suite WM extendida.
 - **Validación:** un `type` desconocido o una clave que el modelo no acepta es `ValueError`
   con la lista válida. Un `record:` para un modelo que no es `VideoWorldModel` ni
   `ReachWorldModel` también es error.
-- **Claves globales:** aplica `seed`, `device` y `gpu_memory_fraction`. Esta última llama
+- **Claves globales** (llegan con los modelos con pesos, fases 5 y 6): aplica `seed`,
+  `device` y `gpu_memory_fraction`. Esta última llama
   `torch.cuda.set_per_process_memory_fraction` solo si el modelo usa torch.
+- **Implementado (fase 2):** `WORLD_MODEL_TYPES` con `reach`; un bloque sin `type` o con
+  un `type` desconocido es `ValueError` con los disponibles; las claves se validan contra
+  la firma del constructor antes de construir (`smoke_action` es de la CLI y se ignora).
 
-### `cli.py` — `main(argv=None) -> int` y `run_smoke(model, n, record_dir) -> SmokeReport`
+### `cli.py` — `main(argv=None) -> int` y `run_smoke(model, sequences, action=None) -> SmokeReport`
 
 **Responsabilidad:** el punto de entrada `vla-wm` (`[project.scripts]`).
 
@@ -312,13 +316,15 @@ suite WM extendida.
 |---|---|
 | `--config PATH` | Obligatoria. YAML con `server`, `seed`, `device` y `world_model`. |
 | `--address ADDR` | Pisa `server.address`. |
-| `--smoke N` | No abre socket: corre `run_smoke` y sale con 0 o 1. |
-| `--record DIR` | Activa o pisa `world_model.record.dir`. |
+| `--smoke N` | No abre socket: corre `run_smoke` y sale con 0. Un modelo que no cumple lo mínimo del contrato, o una config inválida, levanta `ValueError` con el motivo (como `vla-env`). |
+| `--record DIR` | Activa o pisa `world_model.record.dir` (fase 5). |
+| `--start PATH` | Inicio del smoke desde un `.npy` de cuadros (fase 6, para Wan). |
 
 **`run_smoke`:**
 
 1. arma un inicio: con `--start PATH` usa un `.npy` de cuadros (los de WoVR sirven); si
-   no, usa `model.smoke_start() -> Observation`. Todo modelo de `vla_wm` lo implementa:
+   no, usa `model.smoke_start() -> Observation` (protocolo `SmokeTestable`; un modelo sin
+   él no admite `--smoke`). Todo modelo de `vla_wm` lo implementa:
    `ReachWorldModel` da una posición y meta fijas, `VideoWorldModel` da por defecto una
    imagen gris y `WanLiberoWorldModel` lo redefine con un cuadro de su checkpoint. Lo usan
    también `test_wm_from_config.py` y `smoke_action` (de la config) como acción de prueba;
@@ -326,8 +332,9 @@ suite WM extendida.
 3. verifica la suite mínima (formas, canónicas, `reward=None`);
 4. imprime los tiempos de `encode`, de cada ventana y del rollout completo.
 
-`SmokeReport` es una dataclass con `seconds_encode`, `seconds_rollout`, `frames`,
-`frames_per_second` y `videos`.
+`SmokeReport` es una dataclass con `spec`, `sequences`, `steps`, `frames` (acciones de bajo
+nivel imaginadas), `seconds_encode`, `seconds_rollout` y la propiedad `frames_per_second`.
+En la fase 5 gana `videos`.
 
 ### `ReachWorldModel` — `vla_wm/reach.py`
 
@@ -343,10 +350,11 @@ Reproduce exactamente la dinámica de `ReachEnvironment` (mismos `BOUND`, `THRES
 
 | Miembro | Comportamiento |
 |---|---|
-| `__init__(max_steps=MAX_STEPS, image_size=...)` | Sin pesos. |
+| `__init__(max_steps=20, threshold=THRESHOLD)` | Sin pesos. `threshold=inf` hace que toda acción cuente como éxito: es lo que usa la fábrica de la suite para `always_success`. |
+| `smoke_start(seed=0)` | El mismo inicio que `ReachEnvironment.reset(seed=seed)`. |
 | `spec` | `action_dim=2`, las cámaras de reach, `native_chunk=1`. |
-| `encode` | `values = proprio = [pos, goal]`; `info = {"type": "reach", "step": 0, "instruction": ...}`. |
-| `rollout` | Integra cada acción, corta al entrar en el umbral (`terminated`, `info["success"]=True`) o al llegar a `max_steps` (`truncated`). Arma la observación con el mismo render que `ReachEnvironment`. |
+| `encode` | `values = proprio = [pos, goal]`; `info = {"type": "reach", "step": 0, "instruction": ...}`. Sin la cámara `front` o con un `proprio` de otra forma, `ValueError`. |
+| `rollout` | Integra cada acción, corta cuando la distancia es **menor** que el umbral (`terminated`, `info["success"]=True`) o al llegar a `max_steps` acciones contadas desde `info["step"]` (`truncated`), a mitad de chunk si hace falta. Arma la observación con el mismo render que `ReachEnvironment`. REACH-WM-01 lo compara paso a paso con el ambiente real. |
 
 No hereda de `VideoWorldModel`: su estado es exacto y no tiene cuadros que predecir.
 
