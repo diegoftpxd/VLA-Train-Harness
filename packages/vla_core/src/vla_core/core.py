@@ -19,6 +19,7 @@ from typing import Any
 
 from vla_common.environment import Environment, check_action_chunk
 from vla_common.types import ActionChunk, Observation, StepResult, Transition
+from vla_common.world_model import check_action_sequences
 from vla_core.dataset import AppendableDataset, Dataset
 from vla_core.environments import EnvironmentRegistry
 from vla_core.episodes import EpisodeManager, EpisodeStore
@@ -132,6 +133,9 @@ class Core:
         action_sequences: list[list[ActionChunk]],
         with_reward: bool,
     ) -> list[list[StepResult]]:
+        # Las acciones se validan antes de tocar el WorldModel: una secuencia mal
+        # formada no debe gastar un ``encode`` (en un modelo real, GPU).
+        check_action_sequences(action_sequences, self._world_model.spec.action_dim)
         start_obs = self._resolve_start(start)
         latent = self._world_model.encode(start_obs)
         # El WorldModel devuelve StepResult sin recompensa (puede cortar una

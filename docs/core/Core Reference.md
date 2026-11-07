@@ -90,7 +90,7 @@ Cada dependencia es una interfaz abstracta (`ABC`) con **un fake CPU** para desa
 | Interfaz | Métodos | Cliente de red | Fake |
 |---|---|---|---|
 | `Environment` | `reset`, `step`, `close`, `emergency_stop`, `spec` | `EnvironmentClient` | `FakeEnvironment` (reach 2D) |
-| `WorldModel` | `encode`, `rollout` | `WorldModelClient` | `FakeWorldModel` |
+| `WorldModel` | `spec`, `encode`, `rollout`, `close` | `WorldModelClient` | `FakeWorldModel` |
 | `RewardModel` | `score` (batch) | `RewardModelClient` | `FakeRewardModel` |
 | `Dataset` / `AppendableDataset` | `sample` / `add` | — (vive dentro de Core en v1) | `FakeDataset` |
 | `EpisodeStore` | `append`, `get` | — | `InMemoryEpisodeStore` |
@@ -199,7 +199,7 @@ packages/vla_core/src/vla_core/
   server.py         # CoreServer (socket ROUTER); stop / shutdown
   core.py           # Core (el gateway)
   environments.py   # EnvironmentClient, EnvironmentRegistry (el contrato está en vla_common.environment)
-  world_model.py    # WorldModel (ABC), WorldModelClient, LatentState
+  world_model.py    # WorldModelClient (+ reexporta el contrato de vla_common.world_model)
   reward.py         # RewardModel (ABC), RewardModelClient, RewardScorer, ScoreItem
   episodes.py       # EpisodeManager, EpisodeStore (ABC), InMemoryEpisodeStore
   dataset/          # Dataset/AppendableDataset (ABC), build_dataset, adaptadores local/lerobot/openx
@@ -230,7 +230,7 @@ Marcas (en `pyproject.toml`, con `--strict-markers`):
 Para reemplazar un fake por un componente real, se implementa la `ABC` correspondiente y se hereda su suite de contrato:
 
 - **Environment real** → un adaptador en el paquete `vla_env` (subclase de `GymEnvironment` para simuladores, o de `Environment` para un robot), servido por `vla-env` y consumido por `EnvironmentClient`. Pasa la suite **ENV**, declara su `EnvSpec` y, si es un robot, tiene una `emergency_stop` de verdad y un watchdog local. Pasos en [`../environment/Environment Design.md`](../environment/Environment%20Design.md).
-- **WorldModel real** → implementa `encode`/`rollout` (suite **WM**); se asume preentrenado y congelado.
+- **WorldModel real** → implementa `spec`/`encode`/`rollout`/`close` (suite **WM**, en `vla_common`) en el paquete `vla_wm`; se asume preentrenado y congelado. Ver `docs/world-model/`.
 - **Reward Model real** → implementa `score` por batch (suite **RM**); puede ser un detector de éxito, un modelo aprendido o un VLM juez.
 - **Dataset real** (p. ej. Open-X / LeRobot) → implementa `Dataset.sample` (suite **DSET**), en unidades reales; `AppendableDataset` solo si admite reinyección.
 - **Almacén en disco** → implementa `EpisodeStore` (suite **STORE**) sin cambiar nada más.

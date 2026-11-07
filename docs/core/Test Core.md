@@ -1,6 +1,6 @@
 # Test Core
 
-Suites de contrato de Core y de sus componentes, al estilo de [`../learner/Test Learners.md`](../learner/Test%20Learners.md). Toda implementación de una interfaz (Core, Environment, WorldModel, Reward Model, Dataset, EpisodeStore) hereda la suite correspondiente. Las suites reutilizables viven en `packages/vla_core/src/vla_core/testing/contracts/`, para que implementaciones futuras las importen. La suite ENV es la excepción: vive en `packages/vla_common/src/vla_common/testing/contracts/`, junto al contrato del Environment, porque la importan `vla_core` y `vla_env`, que no dependen entre sí (ver [`../environment/Environment Design.md`](../environment/Environment%20Design.md)).
+Suites de contrato de Core y de sus componentes, al estilo de [`../learner/Test Learners.md`](../learner/Test%20Learners.md). Toda implementación de una interfaz (Core, Environment, WorldModel, Reward Model, Dataset, EpisodeStore) hereda la suite correspondiente. Las suites reutilizables viven en `packages/vla_core/src/vla_core/testing/contracts/`, para que implementaciones futuras las importen. Las suites ENV y WM son la excepción: viven en `packages/vla_common/src/vla_common/testing/contracts/`, junto a sus contratos, porque las importan `vla_core` y `vla_env`/`vla_wm`, que no dependen entre sí (ver [`../environment/Environment Design.md`](../environment/Environment%20Design.md) y [`../world-model/Test World Model.md`](../world-model/Test%20World%20Model.md)).
 
 Principios: todo corre en **CPU** con *fakes* livianos y deterministas; nada descarga pesos; el transporte usa `tcp://127.0.0.1` con puerto efímero. Las marcas son las del proyecto (`fast`, `slow`, `distributed`, `heavy`).
 
@@ -11,7 +11,7 @@ Principios: todo corre en **CPU** con *fakes* livianos y deterministas; nada des
 | **SRV** | Transporte: round-trip de cada llamada, sobre `ok`/`error`, wire bit a bit | 1 | `fast` |
 | **CORE** (reusada) | El Core real pasa el mismo contrato que `FakeCoreClient` y `CoreClient`+`FakeCoreServer` | 2–6 | `fast` |
 | **ENV** | Contrato de `Environment` (vive en `vla_common`; fuente de verdad en `../environment/Test Environment.md`) | 2 | `fast` |
-| **WM** | Contrato de `WorldModel` (`encode`/`rollout`) | 2 | `fast` |
+| **WM** | Contrato de `WorldModel` (`spec`/`encode`/`rollout`/`close`); definida en `Test World Model.md` | 2 | `fast` |
 | **RM** | Contrato de `RewardModel` (`score` por batch) | 2 | `fast` |
 | **DSET** | Contrato de `Dataset` (`sample`, unidades reales, filtros) y de `AppendableDataset` (`add`); `Core.sample_supervised` y el gancho `ingest_episode` | 5 | `fast` |
 | **STORE** | Contrato de `EpisodeStore` (`append`/`get`) | 3 | `fast` |
@@ -60,7 +60,7 @@ Cada ABC trae su suite; su *fake* y cualquier implementación real deben pasarla
   - **ENV-09** las imágenes son `float32`, CHW, de 3 canales y en `[0, 1]`, y son deterministas con la misma semilla.
 
   El corte a mitad de chunk no se puede forzar de forma genérica: lo prueban un test propio de `FakeEnvironment` y los tests de `GymEnvironment` en `vla_env`.
-- **WM**: `encode` acepta una `Observation` y `rollout` devuelve una lista de `StepResult` por secuencia, uno por chunk, cortando la secuencia si un paso termina el episodio.
+- **WM** (WM-01…13, en `vla_common`; ver [`../world-model/Test World Model.md`](../world-model/Test%20World%20Model.md)): `encode` acepta una `Observation` y `rollout` devuelve una lista de `StepResult` por secuencia, uno por chunk, cortando la secuencia si un paso termina o trunca el episodio; además `spec` válido, observaciones canónicas, validación de acciones, latente intacto y por el wire, y reproducibilidad. La heredan `FakeWorldModel` y `WorldModelClient`.
 - **RM**: `score` acepta un batch de `ScoreItem` y devuelve una recompensa por item, en el mismo orden; acepta batch vacío.
 - **STORE**: `append` luego `get(episode_id)` devuelve las transiciones en orden; `get` de un id desconocido es error.
 - **EP**: `open` crea un `episode_id` único; `advance` incrementa el paso y actualiza la observación anterior; `is_done` refleja `terminated`/`truncated`.

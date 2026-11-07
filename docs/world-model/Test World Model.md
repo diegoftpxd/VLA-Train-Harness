@@ -125,14 +125,14 @@ tests que ya existen en `vla_core`; el resto son nuevos.
 | WM-02 | `rollout` de 2 secuencias (de 2 chunks y de 1) devuelve 2 listas; cada paso es un `StepResult` con `reward is None`; ninguna lista es más larga que su secuencia | exacta |
 | WM-03 | El `spec` es válido: enteros `> 0` y cámaras no vacías y sin repetidos | exacta |
 | WM-04 | Cada observación predicha tiene exactamente `spec.cameras`, imágenes `float32` CHW de 3 canales, lado `spec.image_size` y valores en `[0, 1]`; `proprio` `float32` 1-D; la `instruction` es la del inicio | exacta |
-| WM-05 | Con un chunk cuyas acciones tienen otra dimensión que `spec.action_dim`, o con una secuencia vacía, `rollout` levanta `ValueError`. En modelos de `vla_wm`, sin llamar al predictor: el contador de `_predict_window` o un espía queda en 0 | exacta |
+| WM-05 | Con un chunk cuyas acciones tienen otra dimensión que `spec.action_dim`, o con una secuencia vacía, `rollout` levanta `ValueError` con el mensaje de `check_action_sequences` (por la red llega como `RuntimeError` con ese mensaje; la suite compara el mensaje, como la ENV). En modelos de `vla_wm`, sin llamar al predictor: el contador de `_predict_window` o un espía queda en 0 | exacta |
 | WM-06 | Con `always_success=True`, cada secuencia devuelve **un solo paso**, con `terminated=True`, `truncated=False` e `info["success"] is True`, aunque la secuencia tenga 3 chunks | exacta |
-| WM-07 | Con `max_steps = 1,5 × len(sample_chunk)` y 3 chunks, la secuencia devuelve 2 pasos; el último trae `truncated=True`, `terminated=False` e `info["wm_steps"] == max_steps` | exacta |
+| WM-07 | Con `max_steps = 2 × len(sample_chunk)` y 3 chunks, la secuencia devuelve 2 pasos; el último trae `truncated=True`, `terminated=False` e `info["wm_steps"] == max_steps`. (El corte de `max_steps` a mitad de chunk lo prueba VWM-06 en la base de video.) | exacta |
 | WM-08 | Cada paso trae en `info` las claves `success` (`bool`), `wm_steps` (`int`, creciente entre pasos) y `proprio_predicted` (`bool`) | exacta |
 | WM-09 | `rollout` no modifica el latente: `values`, `extras` e `info` son iguales antes y después | exacta |
 | WM-10 | El latente sobrevive al wire: `latent_from_wire(latent_to_wire(l))` da el mismo resultado de `rollout` que `l` | ver WM-11 |
 | WM-11 | Reproducibilidad: dos modelos construidos con la misma `seed`, con la misma secuencia de llamadas, dan los mismos `StepResult` | exacta en CPU; en GPU, diferencia media por píxel ≤ 1/255 y mismas banderas `terminated`/`truncated` |
-| WM-12 | Un latente con otro `info["type"]` es `ValueError` | exacta |
+| WM-12 | Un latente con otro `info["type"]` es `ValueError` con el mensaje "latente de otro modelo" | exacta |
 | WM-13 | `close()` es idempotente: llamarlo dos veces no levanta error | exacta |
 
 ### Base para modelos de video (VWM) — `VideoWorldModel`

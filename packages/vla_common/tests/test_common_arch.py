@@ -1,4 +1,4 @@
-"""Reglas de arquitectura de ``vla_common`` (ARCH-ENV-01).
+"""Reglas de arquitectura de ``vla_common`` (ARCH-ENV-01 y ARCH-WM-01).
 
 ``vla_common`` es el punto de encuentro de todos los procesos: no hace I/O ni
 depende de ningún otro paquete del harness. ``testing/`` queda afuera porque
@@ -15,7 +15,7 @@ import pytest
 pytestmark = pytest.mark.fast
 
 RAIZ = Path(__file__).resolve().parents[1] / "src" / "vla_common"
-PROHIBIDOS = {"zmq", "torch", "vla_core", "vla_learner", "vla_env"}
+PROHIBIDOS = {"zmq", "torch", "vla_core", "vla_learner", "vla_env", "vla_wm"}
 
 
 def _modulos_importados(archivo: Path) -> set[str]:

@@ -1,9 +1,10 @@
-"""Interfaz ``WorldModel`` y su cliente ZeroMQ.
+"""Cliente ZeroMQ del ``WorldModel``.
 
-Definido en ``docs/core/Core Design.md`` y ``docs/Architecture.md``. El
-WorldModel predice cómo cambian las observaciones ante secuencias de acciones.
-``encode`` lleva una observación real a estado latente y ``rollout`` simula
-varias secuencias desde ahí.
+Definido en ``docs/core/Core Design.md`` y ``docs/world-model/World Model
+Architecture.md``. El contrato (``WorldModel``, ``LatentState``,
+``WorldModelSpec``, ``handle_world_model``) vive en ``vla_common.world_model``,
+porque lo comparten Core y ``vla_wm``, que no dependen entre sí; se reexporta
+aquí para que el código de Core que lo importa de este módulo no cambie.
 
 **Decisión (desvío del diseño original):** ``rollout`` devuelve ``StepResult`` por
 paso (no solo ``Observation``), con ``reward=None``. El motivo es que la
@@ -17,65 +18,44 @@ con el ``ToyWorldModel`` de prueba.
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
-from dataclasses import dataclass
-from typing import Any
-
-import numpy as np
-
-from vla_common import Array, wire
+from vla_common import wire
 from vla_common.types import ActionChunk, Observation, StepResult
+from vla_common.world_model import (
+    LatentState,
+    WorldModel,
+    WorldModelSpec,
+    handle_world_model,
+    latent_from_wire,
+    latent_to_wire,
+    spec_from_wire,
+)
+from vla_core.errors import DownstreamTimeout
 from vla_core.rpc import RpcChannel
 
-
-@dataclass
-class LatentState:
-    """Estado latente del world model. Su contenido es propio del modelo."""
-
-    values: Array
-
-
-def latent_to_wire(latent: LatentState) -> dict[str, Any]:
-    return {"values": latent.values}
-
-
-def latent_from_wire(data: dict[str, Any]) -> LatentState:
-    return LatentState(values=np.asarray(data["values"]))
-
-
-class WorldModel(ABC):
-    @abstractmethod
-    def encode(self, observation: Observation) -> LatentState: ...
-
-    @abstractmethod
-    def rollout(
-        self, latent: LatentState, action_sequences: list[list[ActionChunk]]
-    ) -> list[list[StepResult]]:
-        """Pasos predichos: una lista por secuencia, un ``StepResult`` por chunk,
-        con ``reward=None`` (la recompensa la agrega Core). Una secuencia puede
-        cortarse antes si el paso predicho termina el episodio."""
-
-
-# -- Protocolo ZeroMQ del WorldModel ----------------------------------------
-
-
-def handle_world_model(request: dict[str, Any], model: WorldModel) -> dict[str, Any]:
-    call = request["call"]
-    if call == "encode":
-        latent = model.encode(wire.observation_from_wire(request["observation"]))
-        return {"latent": latent_to_wire(latent)}
-    if call == "rollout":
-        secuencias = [
-            [wire.action_chunk_from_wire(c) for c in seq] for seq in request["action_sequences"]
-        ]
-        predichos = model.rollout(latent_from_wire(request["latent"]), secuencias)
-        return {"sequences": [[wire.step_result_to_wire(r) for r in seq] for seq in predichos]}
-    raise ValueError(f"Llamada desconocida de WorldModel: {call!r}")
+__all__ = [
+    "LatentState",
+    "WorldModel",
+    "WorldModelClient",
+    "WorldModelSpec",
+    "handle_world_model",
+    "latent_from_wire",
+    "latent_to_wire",
+]
 
 
 class WorldModelClient(WorldModel):
+    """Habla el protocolo de un WorldModel por un ``RpcChannel`` (``DEALER``)."""
+
     def __init__(self, address: str, timeout_s: float = 10.0, retries: int = 1) -> None:
         self._channel = RpcChannel(address, timeout_s, retries)
+        self._spec: WorldModelSpec | None = None
+        self._closed = False
+
+    @property
+    def spec(self) -> WorldModelSpec:
+        if self._spec is None:
+            self._spec = spec_from_wire(self._channel.call({"call": "spec"})["spec"])
+        return self._spec
 
     def encode(self, observation: Observation) -> LatentState:
         response = self._channel.call(
@@ -98,4 +78,14 @@ class WorldModelClient(WorldModel):
         return [[wire.step_result_from_wire(r) for r in seq] for seq in response["sequences"]]
 
     def close(self) -> None:
-        self._channel.close()
+        if self._closed:
+            return
+        self._closed = True
+        # El ``close`` es best-effort: si el proceso ya no responde, igual se
+        # libera el socket local sin propagar el timeout (es teardown).
+        try:
+            self._channel.call({"call": "close"})
+        except (DownstreamTimeout, RuntimeError):
+            pass
+        finally:
+            self._channel.close()

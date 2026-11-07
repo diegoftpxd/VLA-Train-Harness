@@ -158,18 +158,32 @@ class EnvironmentRegistry:
 
 ### WorldModel: `WorldModel`, `WorldModelClient`, `LatentState`
 
+El contrato vive en `vla_common.world_model` (lo comparten Core y el paquete `vla_wm`, que no dependen entre sí; ver [`../world-model/World Model Architecture.md`](../world-model/World%20Model%20Architecture.md)). `vla_core.world_model` lo reexporta y conserva solo `WorldModelClient`.
+
 ```python
 @dataclass
+class WorldModelSpec:
+    action_dim: int; cameras: list[str]; max_steps: int; native_chunk: int; image_size: int
+
+@dataclass
 class LatentState:
-    values: Array        # estado latente del world model (contenido propio del modelo)
+    values: Array                                   # contenido propio del modelo
+    extras: dict[str, Array] = {}                   # arrays adicionales (p. ej. el inicio)
+    info: dict[str, Any] = {}                       # metadatos msgpack: type, step, instruction
 
 class WorldModel(ABC):
+    @property
+    @abstractmethod
+    def spec(self) -> WorldModelSpec: ...
     @abstractmethod
     def encode(self, observation: Observation) -> LatentState: ...
     @abstractmethod
     def rollout(self, latent: LatentState,
                 action_sequences: list[list[ActionChunk]]) -> list[list[StepResult]]: ...
+    def close(self) -> None: ...                    # no-op por defecto
 ```
+
+`spec`, `close` y los campos `extras`/`info` de `LatentState` se agregaron con la fase 1 del World Model: Core valida las acciones contra `spec.action_dim` (`check_action_sequences`) **antes** de `encode`, así una secuencia mal formada no gasta GPU, y un modelo de video puede llevar en el latente su contexto. El wire acepta el latente viejo (solo `values`). `info` de cada paso trae `success`, `wm_steps` y `proprio_predicted`.
 
 `rollout` devuelve un `StepResult` **por chunk de cada secuencia**, con la observación ya decodificada y `reward=None` (la recompensa la agrega Core). Una secuencia se corta antes si el paso predicho termina el episodio. **Decisión (Fase 4, desvío del borrador que devolvía solo `Observation`):** la terminación (`terminated`/`truncated`) es parte de la dinámica que el WorldModel conoce y Core, *model-free*, no podría inferirla de una observación suelta; devolver `StepResult` mantiene esa información y hace que `simulate` produzca pasos coherentes con el ambiente real (mismos datos que el `ToyWorldModel` del Learner). Core sigue sin tocar el espacio latente. `WorldModelClient` habla por `RpcChannel`; `FakeWorldModel` reproduce la dinámica reach.
 
@@ -333,7 +347,7 @@ packages/vla_core/
     server.py               # CoreServer (ROUTER)
     core.py                 # Core (gateway)
     environments.py         # EnvironmentClient, EnvironmentRegistry (el contrato está en vla_common.environment)
-    world_model.py          # WorldModel (ABC), WorldModelClient, LatentState
+    world_model.py          # WorldModelClient (+ reexporta el contrato de vla_common.world_model)
     reward.py               # RewardModel (ABC), RewardModelClient, RewardScorer, ScoreItem
     episodes.py             # EpisodeManager, EpisodeStore (ABC), InMemoryEpisodeStore
     dataset/                # Dataset/AppendableDataset (ABC), build_dataset (factory), LocalDataset, LeRobotDataset, OpenXDataset
@@ -349,7 +363,7 @@ packages/vla_core/
 
 ## Relación con las herramientas de prueba
 
-- Cada ABC (`WorldModel`, `RewardModel`, `Dataset`, `EpisodeStore`) trae su suite de contrato en `testing/contracts/`, que su *fake* y cualquier implementación real deben pasar. La suite ENV es la excepción: vive en `vla_common/testing/contracts/` junto al contrato del Environment, porque la importan tanto `vla_core` (fake y cliente) como `vla_env` (adaptadores).
+- Cada ABC (`WorldModel`, `RewardModel`, `Dataset`, `EpisodeStore`) trae su suite de contrato en `testing/contracts/`, que su *fake* y cualquier implementación real deben pasar. Las suites ENV y WM son la excepción: viven en `vla_common/testing/contracts/` junto a sus contratos, porque las importan tanto `vla_core` (fake y cliente) como `vla_env` y `vla_wm` (adaptadores).
 - La **suite CORE** que ya existe (hoy corre `CoreClient` contra `FakeCoreServer`) se reusa: ahora también corre `CoreClient` contra `CoreServer(Core(...))` con componentes fake. Es la prueba de que el Core real respeta el protocolo.
 - El `FakeCoreClient` del Learner sigue siendo la referencia monolítica del comportamiento esperado; `Core` debe producir los mismos resultados, pero con las responsabilidades separadas.
 

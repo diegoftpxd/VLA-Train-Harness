@@ -24,6 +24,7 @@ from vla_common.environment import (
     resolve_task,
 )
 from vla_common.types import Action, ActionChunk, Observation, StepResult
+from vla_common.world_model import WorldModelSpec, check_action_sequences
 from vla_core.core import Core
 from vla_core.dataset import AppendableDataset, Dataset
 from vla_core.environments import EnvironmentRegistry
@@ -113,39 +114,73 @@ class FakeWorldModel(WorldModel):
     ``rollout`` devuelve ``StepResult`` con ``reward=None`` (la recompensa la pone
     Core), ``terminated`` al llegar a la meta y ``truncated`` al límite de pasos,
     cortando la secuencia si el episodio termina. Misma semántica que el
-    ``ToyWorldModel`` del Learner.
+    ``ToyWorldModel`` del Learner: el límite cuenta **chunks**, como el
+    ``FakeEnvironment``, así que ``max_steps`` vale tanto en pasos como en chunks
+    cuando los chunks son de una acción.
+
+    ``max_steps`` y ``always_success`` existen para la fábrica de la suite WM:
+    ``always_success=True`` da éxito en la primera acción (umbral en 0).
     """
 
+    def __init__(self, max_steps: int = MAX_STEPS, always_success: bool = False) -> None:
+        self._max_steps = max_steps
+        self._always_success = always_success
+        self._spec = WorldModelSpec(
+            action_dim=FAKE_SPEC.action_dim,
+            cameras=list(FAKE_SPEC.cameras),
+            max_steps=max_steps,
+            native_chunk=1,
+            image_size=8,
+        )
+
+    @property
+    def spec(self) -> WorldModelSpec:
+        return self._spec
+
     def encode(self, observation: Observation) -> LatentState:
-        return LatentState(values=np.asarray(observation.proprio, dtype=np.float32).copy())
+        return LatentState(
+            values=np.asarray(observation.proprio, dtype=np.float32).copy(),
+            info={"type": "fake", "step": 0, "instruction": observation.instruction},
+        )
 
     def rollout(
         self, latent: LatentState, action_sequences: list[list[ActionChunk]]
     ) -> list[list[StepResult]]:
+        check_action_sequences(action_sequences, self._spec.action_dim)
+        if latent.info.get("type", "fake") != "fake":
+            raise ValueError(f"latente de otro modelo: {latent.info.get('type')!r}")
+        instruction = latent.info.get("instruction", TASK)
         salida: list[list[StepResult]] = []
         for secuencia in action_sequences:
             pos = latent.values[:2].astype(np.float32).copy()
             goal = latent.values[2:4].astype(np.float32).copy()
             pasos: list[StepResult] = []
             steps = 0
+            acciones = 0
             for chunk in secuencia:
                 reached = False
                 for action in chunk:
                     pos = np.clip(
                         pos + np.asarray(action.values, dtype=np.float32), -BOUND, BOUND
                     ).astype(np.float32)
-                    if float(np.linalg.norm(pos - goal)) <= THRESHOLD:
+                    acciones += 1
+                    if self._always_success or float(np.linalg.norm(pos - goal)) <= THRESHOLD:
                         reached = True
                         break
                 steps += 1
-                truncated = (not reached) and steps >= MAX_STEPS
+                truncated = (not reached) and steps >= self._max_steps
                 pasos.append(
                     StepResult(
-                        observation=_observation(pos, goal),
+                        observation=_observation(pos, goal, instruction),
                         reward=None,  # la agrega Core
                         terminated=reached,
                         truncated=truncated,
-                        info={"distance": float(np.linalg.norm(pos - goal))},
+                        info={
+                            "success": reached,
+                            "wm_steps": acciones,
+                            "proprio_predicted": True,  # la dinámica es exacta
+                            "distance": float(np.linalg.norm(pos - goal)),
+                        },
                     )
                 )
                 if reached or truncated:
@@ -331,6 +366,7 @@ def make_fake_core(
     demo_chunk_size: int = 1,
     dataset: Dataset | None = None,
     environments: EnvironmentRegistry | None = None,
+    world_model: WorldModel | None = None,
 ) -> Core:
     """Arma un ``Core`` con todos los componentes fake en memoria.
 
@@ -338,13 +374,14 @@ def make_fake_core(
     construido desde config); si es ``None`` se usa ``FakeDataset``.
     ``environments`` permite inyectar un registro con ambientes reales (p. ej.
     clientes a procesos ``vla-env``); si es ``None``, cualquier ``env_id``
-    obtiene un ``FakeEnvironment`` al vuelo.
+    obtiene un ``FakeEnvironment`` al vuelo. ``world_model`` permite inyectar otro
+    WorldModel (un cliente a ``vla-wm`` o un espía); si es ``None``, ``FakeWorldModel``.
     """
     return Core(
         environments=environments if environments is not None else FakeEnvironmentRegistry(),
         episodes=EpisodeManager(),
         store=InMemoryEpisodeStore(),
         scorer=RewardScorer(FakeRewardModel()),
-        world_model=FakeWorldModel(),
+        world_model=world_model if world_model is not None else FakeWorldModel(),
         dataset=dataset if dataset is not None else FakeDataset(demo_chunk_size=demo_chunk_size),
     )
