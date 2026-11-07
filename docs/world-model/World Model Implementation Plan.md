@@ -42,7 +42,7 @@ commit.
 
 | Fase | Qué entrega | Toca | Marca de cierre | Dónde corre | Estado |
 |---|---|---|---|---|---|
-| 1 | Contrato en `vla_common` (`spec`, latente extendido, `close`) | `vla_common`, `vla_core` | `fast` + `slow` | local | 🟡 `fast` verde; falta `slow` |
+| 1 | Contrato en `vla_common` (`spec`, latente extendido, `close`) | `vla_common`, `vla_core` | `fast` + `slow` | local | ✅ `3fdd63e`; `slow` en job 37400 |
 | 2 | Paquete `vla_wm` con `ReachWorldModel`, servidor y CLI | `vla_wm` (nuevo), raíz | `fast` | local | pendiente |
 | 3 | Core con WorldModel por config, contra procesos `vla-wm` | `vla_core`, configs | `fast` + `distributed` | local | pendiente |
 | 4 | Learner → Core → `vla-wm`, de punta a punta | tests, configs | `slow` | local | pendiente |
