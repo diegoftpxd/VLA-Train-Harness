@@ -341,6 +341,24 @@ cuadros.
 
 Cada punto tiene un test en la suite WMAP o en LIBWM (ver "Tests").
 
+**Respuestas del reconocimiento (fase 6a, 2026-11-07).** Leídas en el código de RLinf
+(`rlinf/envs/sim/world_model/backend/wan.py` y `env.py`, commit `1bf7898`), en su fork de
+DiffSynth-Studio (`RLinf/diffsynth-studio`, commit `2a2e05f`) y en
+`examples/embodiment/config/env/wan_libero_spatial.yaml`:
+
+| Punto | Respuesta | Consecuencia para el adaptador |
+|---|---|---|
+| Ventana nativa | 8 cuadros nuevos por llamada (`chunk: 8`), con 5 de condición (`condition_frame_length: 5`, `num_frames: 13`), a 256×256, 5 pasos de difusión, `cfg_scale=1` y **una sola semilla por batch** | `native_chunk=8`; el batch comparte la semilla (encaja con la re-siembra por llamada de D9) |
+| Contexto | El cuadro de anclaje (`input_image`) más los 4 últimos (`input_image4`), y además **las 5 acciones previas**, que se anteponen a las del chunk (`retain_action`) | `VideoContext` guarda cuadros **y** acciones; `_advance_context` desplaza las dos cosas |
+| Acciones | 7 dimensiones, **sin normalización** en el código (el DiT tiene `Linear(7, …)`) | `ActionAdapter(mode="identity")`, salvo que WMAP muestre otra cosa |
+| Gripper | En el `reset`, las acciones previas van en cero con el gripper en −1 (abierto en LIBERO) | `gripper: identity`; el contexto inicial usa −1 |
+| Instrucción | **No** condiciona al modelo de video (no carga el codificador de texto); solo la usa `TaskEmbedResnetRewModel` | El modelo ignora `instruction`; el clasificador por tarea es opcional |
+| Orientación | El código no rota ni voltea; los cuadros de inicio salen de `dataset/traj*.npy` (arrays de objetos con dicts por cuadro; `image` en HWC `uint8`, leídos con `allow_pickle`) | Sigue abierto: si coinciden con nuestras canónicas o con las del simulador lo decide WMAP-02 |
+| Clasificador | `ResnetRewModel`: imagen 256×256 en `[-1, 1]`, `float32`; la salida se **redondea** a 0/1. El ambiente de RLinf marca éxito si el máximo del chunk es ≥ 0,9 | `ClassifierSuccessDetector` binario; `threshold` 0,5 o 0,9 dan lo mismo |
+| Precisión | El pipeline corre en bf16 con `autocast`; el clasificador en `float32`. flash-attn es **opcional** (si falta, usa `scaled_dot_product_attention`) | En Turing (TITAN RTX), sin bf16 nativo, hay que probar bf16 y, si falla, fp16 |
+| Dependencias | El fork de DiffSynth (sin versión publicada) más `modelscope`, `timm`, `einops`, `transformers`, `accelerate`, `peft`, `safetensors`, etc. RLinf fija torch 2.11; con torch 2.6 no está probado | Ver "Estado de la fase 6" en el plan |
+| Latencia | Sin medir: la primera prueba en GPU se canceló antes de terminar de cargar | Pendiente (smoke y PERF) |
+
 ---
 
 ## Cómo lo consume Core

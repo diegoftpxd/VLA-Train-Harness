@@ -47,7 +47,7 @@ commit.
 | 3 | Core con WorldModel por config, contra procesos `vla-wm` | `vla_core`, configs | `fast` + `distributed` | local | ✅ `distributed` en job 37422 |
 | 4 | Learner → Core → `vla-wm`, de punta a punta | tests, configs | `slow` | local | ✅ `c98a126`; jobs 37429/37431 |
 | 5 | Base de video: `VideoWorldModel` y sus piezas | `vla_wm` | `fast` | local | ✅ |
-| 6 | Adaptador Wan para LIBERO | `vla_wm` (extra `wan`), configs, slurm | `fast` + `heavy` | local + cluster | pendiente |
+| 6 | Adaptador Wan para LIBERO | `vla_wm` (extra `wan`), configs, slurm | `fast` + `heavy` | local + cluster | 🟡 6a hecha; prueba en GPU preparada, sin correr |
 | 7 | Fidelidad contra LIBERO y tiempos | `scripts`, slurm, docs | sbatch | cluster | pendiente |
 
 Las fases 1 a 5 se cierran por completo en la máquina de desarrollo (CPU, sin pesos). Las
@@ -327,6 +327,64 @@ paquete publicado) o **vendorizado** en `vla_wm/_wan/` (solo inferencia, con el 
 licencia Apache-2.0). Se elige lo que instale limpio en `.venv-wm` sin arrastrar el stack
 de entrenamiento de RLinf. **Las dependencias resultantes se confirman con el usuario
 antes de `uv add`.**
+
+### Estado de la fase 6 (2026-11-07), para retomar
+
+**Hecho:**
+
+- **6a, reconocimiento:** las respuestas están en `World Model Design.md` ("Respuestas del
+  reconocimiento"). Las más importantes para el adaptador: ventana de 8 cuadros con 5 de
+  condición, el contexto incluye las 5 acciones previas, acciones de 7 dimensiones sin
+  normalizar, el modelo de video no usa la instrucción y el clasificador es binario.
+- **Prueba de factibilidad preparada, fuera del repo**, en
+  `/mnt-homes/wapol/asoto/diegoftpxd/wm_wan_exp/` (no versionada; no toca el `uv.lock`
+  del harness). Su `README.md` describe el contenido:
+  - `pyproject.toml`: proyecto uv propio (Python 3.11/3.12, torch 2.6 cu124, el fork de
+    DiffSynth como dependencia local editable y sus dependencias); `.venv` ya sincronizado;
+  - `RLinf/` y `diffsynth-studio/`: clones superficiales (commits `1bf7898` y `2a2e05f`);
+  - `weights/RLinf-Wan-LIBERO-Spatial/`: pesos completos (modelo de 10 GB, VAE, `resnet_rm.pth`
+    y 692 `traj*.npy` de inicio, 18 de ellos `_kir`);
+  - `smoke_wan.py`: reproduce el `reset` sin KIR del backend de RLinf, genera 4 chunks
+    quieto y 4 avanzando en x, mide tiempo y memoria por chunk, corre el clasificador y
+    graba un MP4 por recorrido en `out/` (resumen en `out/resumen_<dtype>.json`).
+- **Primer intento en GPU (job 37440, `hydra`, TITAN RTX de 24 GB, driver 610.43.02):** se
+  canceló a pedido del usuario mientras cargaba el modelo. No hay resultados.
+
+**Para retomar:**
+
+1. Correr la prueba en una GPU. Hay que cuidar el pedido de recursos: en `hydra` quedaban
+   solo 2 CPUs y unos 28 GB de RAM libres, y un pedido de 8 CPUs y 48 GB quedó en cola
+   como "ReqNodeNotAvail". El modelo pesa unos 13 GB en RAM antes de pasar a la GPU.
+
+   ```bash
+   cd /mnt-homes/wapol/asoto/diegoftpxd/wm_wan_exp
+   srun --partition=ialab-low-unlimit --qos=debug --nodelist=hydra --gres=gpu:titan_rtx:1 \
+        --cpus-per-task=2 --mem=24G --time=01:00:00 \
+        --comment="Prueba de factibilidad del world model WoVR (Wan2.2) para LIBERO" \
+        bash -lc 'cd /mnt-homes/wapol/asoto/diegoftpxd/wm_wan_exp && \
+          HF_HOME=/mnt-homes/wapol/asoto/diegoftpxd/VLA-Train-Harness/.hf_cache \
+          uv run --no-sync python smoke_wan.py --weights weights/RLinf-Wan-LIBERO-Spatial \
+            --out out --dtype bf16 --chunks 4' 2>&1 | tee logs/smoke.log
+   ```
+
+   Si bf16 falla o es demasiado lento en Turing, repetir con `--dtype fp16`. Importar el
+   pipeline tarda varios minutos (torch y diffsynth sobre NFS): no es un cuelgue.
+2. Mirar los MP4 de `out/`: el recorrido "quieto" debería dejar la escena casi fija y
+   "avance_x" mover el brazo. Anotar el tiempo por chunk, el pico de memoria y lo que dio
+   el clasificador.
+3. Con eso, **decidir con el usuario las dependencias del extra `wan`**: el fork de
+   DiffSynth como dependencia git fijada a un commit, o copiar solo la inferencia
+   (`wan_video_new.py`, el DiT, el VAE y `reward_model.py`) en `vla_wm/_wan/` con el aviso
+   de licencia Apache-2.0.
+4. Seguir con 6b: `WanLiberoWorldModel` con los valores de 6a (`VideoContext` con cuadros y
+   acciones previas), `ClassifierSuccessDetector`, configs, LIBWM y
+   `slurm/wm_libero_check.sbatch`.
+
+**Notas:**
+
+- Hugging Face limita las descargas sin autenticar (error 429). Bajar con
+  `HF_HOME=VLA-Train-Harness/.hf_cache`, que tiene la sesión guardada.
+- Las suites Object y Goal (`RLinf/RLinf-Wan-LIBERO-{Object,Goal}`) todavía no se bajaron.
 
 ### 6b. Cambios
 
