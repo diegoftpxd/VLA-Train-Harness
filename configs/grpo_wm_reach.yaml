@@ -1,0 +1,46 @@
+# GRPO tiny en el world model, con inicios reales de procesos vla-env y el
+# rollout imaginado por un proceso vla-wm, todo a través de un Core real (ver
+# docs/world-model/World Model Design.md). Cinco terminales:
+#
+#   uv run vla-env --config configs/env/reach.yaml --address tcp://127.0.0.1:5601
+#   uv run vla-env --config configs/env/reach.yaml --address tcp://127.0.0.1:5602
+#   uv run vla-wm  --config configs/wm/reach.yaml  --address tcp://127.0.0.1:5701
+#   uv run vla-core --config configs/core/wm_reach.yaml
+#   uv run vla-learner --config configs/grpo_wm_reach.yaml
+#
+# Los env_ids son los que declara configs/core/wm_reach.yaml; los inicios son
+# fijos (un reset de cada uno al arrancar): `start_selector: reset` no sirve con
+# ambientes declarados (ver "Decisiones abiertas" en Environment Design.md).
+seed: 0
+
+core: {type: zmq, address: "tcp://127.0.0.1:5555", timeout_s: 30.0}
+
+policy:
+  type: composed
+  action_dim: 2
+  chunk_size: 1
+  feature_dim: 16
+  backbone: {type: tiny, seq_len: 1}
+  action_head: {type: gaussian, init_log_std: -0.5}
+  processor: {type: simple, cameras: [front]}
+  normalizer: {mode: mean_std}
+
+algorithm:
+  type: grpo
+  clip_ratio: 0.2
+  update_epochs: 2
+  minibatch_size: 32
+  advantage: {type: group_relative}
+
+data:
+  type: world_model
+  env_ids: [reach-0, reach-1]
+  sequences_per_start: 8
+  horizon: 1
+  num_starts: 2
+
+optimizer: {name: adamw, lr: 0.002, grad_clip: 1.0, scheduler: null, precision: fp32}
+
+checkpoint: {directory: checkpoints/grpo_wm_reach, every: 50, keep_last: 2}
+
+num_iterations: 5
