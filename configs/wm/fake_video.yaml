@@ -1,0 +1,22 @@
+# Proceso WorldModel con el modelo de video falso (`fake_video`): ejercita la base
+# VideoWorldModel (ventanas, cortes, cámaras faltantes, videos) sin pesos ni GPU.
+# Ver docs/world-model/World Model Architecture.md.
+#
+#   uv run vla-wm --config configs/wm/fake_video.yaml --smoke 2 --record out/wm_fake
+server: { address: "tcp://127.0.0.1:5702" }
+world_model:
+  type: fake_video
+  native_chunk: 4
+  max_steps: 20
+  max_batch: 4
+  missing_cameras: hold
+  proprio: hold
+  size: 8
+  action: { env_action_dim: 2, mode: identity }
+  observation:
+    cameras: { front: main }
+    native_size: 8
+    canonical_size: 8
+    all_cameras: [front, wrist]
+  success: { type: "null", threshold: 0.5 }
+  smoke_action: [1.0, 0.0]

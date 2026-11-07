@@ -8,6 +8,11 @@ salvo que haga falta, y la instalación base de ``vla_wm`` sigue liviana.
 Las claves del bloque se validan contra el constructor del modelo antes de
 construirlo: una clave desconocida es ``ValueError`` con la lista válida, no un
 ``TypeError`` críptico.
+
+Un modelo de video (subclase de ``VideoWorldModel``) recibe sus piezas armadas
+desde sub-bloques: ``action:`` → ``ActionAdapter``, ``observation:`` →
+``ObservationCodec`` y ``success:`` → ``SuccessDetector``. ``record:`` (solo en
+modelos de video) le asigna un ``RolloutRecorder``.
 """
 
 from __future__ import annotations
@@ -16,18 +21,27 @@ import importlib
 import inspect
 from typing import Any
 
+import numpy as np
+
 from vla_common.world_model import WorldModel
+from vla_wm.actions import ActionAdapter, ActionStats
+from vla_wm.observations import ObservationCodec
+from vla_wm.success import NullSuccessDetector, SuccessDetector
+from vla_wm.video import build_recorder
+from vla_wm.video_model import VideoWorldModel
 
 # ``type`` → "módulo:Clase". El import es perezoso (ver arriba).
 WORLD_MODEL_TYPES = {
     "reach": "vla_wm.reach:ReachWorldModel",
+    # Modelo de video falso y determinista: prueba la base, la CLI y los videos sin pesos.
+    "fake_video": "vla_wm.testing.fake_video:FakeVideoWorldModel",
 }
 
 # Grupo opcional de uv que necesita cada modelo con dependencias.
 EXTRAS: dict[str, str] = {}
 
 # Claves del bloque que no son del constructor: las usa la CLI.
-_CLAVES_DE_LA_CLI = ("type", "smoke_action")
+_CLAVES_DE_LA_CLI = ("type", "smoke_action", "record")
 
 
 def _clase(tipo: str) -> type[WorldModel]:
@@ -47,6 +61,36 @@ def _clase(tipo: str) -> type[WorldModel]:
         ) from error
 
 
+def _stats(valor: Any) -> ActionStats | None:
+    if valor is None:
+        return None
+    if isinstance(valor, dict):
+        return ActionStats(**{k: np.asarray(v, dtype=np.float32) for k, v in valor.items()})
+    return ActionStats.load(valor)
+
+
+def _success(config: dict[str, Any]) -> SuccessDetector:
+    opciones = dict(config)
+    tipo = opciones.pop("type", "null")
+    if tipo == "null":
+        return NullSuccessDetector(**opciones)
+    raise ValueError(f"detector de éxito desconocido: {tipo!r}. Disponibles: null")
+
+
+def _piezas_de_video(opciones: dict[str, Any]) -> dict[str, Any]:
+    """Reemplaza los sub-bloques ``action``/``observation``/``success`` por las piezas."""
+    piezas = dict(opciones)
+    if "action" in piezas:
+        accion = dict(piezas.pop("action"))
+        accion["stats"] = _stats(accion.get("stats"))
+        piezas["action_adapter"] = ActionAdapter(**accion)
+    if "observation" in piezas:
+        piezas["codec"] = ObservationCodec(**piezas.pop("observation"))
+    if "success" in piezas:
+        piezas["success"] = _success(piezas["success"])
+    return piezas
+
+
 def build_world_model(config: dict[str, Any]) -> WorldModel:
     if "type" not in config:
         disponibles = ", ".join(sorted(WORLD_MODEL_TYPES))
@@ -54,10 +98,20 @@ def build_world_model(config: dict[str, Any]) -> WorldModel:
     tipo = config["type"]
     clase = _clase(tipo)
     opciones = {k: v for k, v in config.items() if k not in _CLAVES_DE_LA_CLI}
+    es_video = issubclass(clase, VideoWorldModel)
+    if es_video:
+        opciones = _piezas_de_video(opciones)
     validas = [p for p in inspect.signature(clase).parameters if p != "self"]
     desconocidas = sorted(set(opciones) - set(validas))
     if desconocidas:
         raise ValueError(
             f"claves desconocidas para el world model {tipo!r}: {desconocidas}. Válidas: {validas}"
         )
-    return clase(**opciones)
+    grabar = config.get("record")
+    if grabar and not es_video:
+        raise ValueError(f"`record` solo se soporta en modelos de video; {tipo!r} no lo es")
+    model = clase(**opciones)
+    if grabar:
+        assert isinstance(model, VideoWorldModel)
+        model.recorder = build_recorder(grabar)
+    return model

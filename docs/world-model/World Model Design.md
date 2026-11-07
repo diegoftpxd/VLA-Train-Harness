@@ -147,7 +147,7 @@ Reward Model y el análisis saben en qué confiar.
 
 - **`hold`** (por defecto): copia el `proprio` del inicio;
 - **`zeros`**: lo pone en ceros;
-- **`predicted`**: solo para un modelo que sí lo predice.
+- **`predicted`**: para un modelo que sí lo predice; no existe todavía (llega con el primero que lo haga).
 
 `info["proprio_predicted"]` dice cuál se usó. Hoy esto no cambia el entrenamiento, porque
 el Learner decide todas las acciones mirando solo la observación de partida

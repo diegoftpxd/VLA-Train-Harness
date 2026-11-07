@@ -51,7 +51,7 @@ def test_wcli03_config_invalida_da_mensaje_claro(tmp_path: Path) -> None:
         yaml.write_text(f"world_model: {bloque}\n", encoding="utf-8")
         main(["--config", str(yaml), "--smoke", "1"])
 
-    with pytest.raises(ValueError, match="Disponibles: reach"):
+    with pytest.raises(ValueError, match="Disponibles: fake_video, reach"):
         correr("{ type: marte }")
     with pytest.raises(ValueError, match="falta `type`"):
         correr("{ max_steps: 3 }")

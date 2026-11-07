@@ -305,11 +305,19 @@ suite WM extendida.
   (`reach` → `vla_wm.reach:ReachWorldModel`, `wan_libero` → `vla_wm.wan:WanLiberoWorldModel`).
   El import es perezoso: pedir `wan_libero` sin el extra da un error que dice qué extra
   instalar.
-- **Piezas de un modelo de video:** las arma desde sus sub-bloques (`action:`,
-  `observation`/`cameras:`, `success:` y `record:`) y se las pasa al constructor.
+- **Piezas de un modelo de video** (subclases de `VideoWorldModel`), desde sub-bloques:
+  - `action: {env_action_dim, native_dim, mode, stats, gripper, select}` →
+    `ActionAdapter`; `stats` es una ruta (`.npz`/`.json`) o un dict con los arrays;
+  - `observation: {cameras, native_size, canonical_size, rotate_180, all_cameras}` →
+    `ObservationCodec`;
+  - `success: {type, threshold}` → `SuccessDetector` (`null` en la fase 5;
+    `classifier` llega con Wan).
+- **`record:`** (un directorio o `{dir, fps}`) asigna un `RolloutRecorder`. Solo en
+  modelos de video: en `reach`, que no tiene cuadros que mirar, es `ValueError`.
 - **Validación:** un `type` desconocido o una clave que el modelo no acepta es `ValueError`
-  con la lista válida. Un `record:` para un modelo que no es `VideoWorldModel` ni
-  `ReachWorldModel` también es error.
+  con la lista válida.
+- **`fake_video`** (`vla_wm.testing.fake_video:FakeVideoWorldModel`) también es un `type`:
+  sirve para probar la CLI y los videos sin pesos (`configs/wm/fake_video.yaml`).
 - **Claves globales** (llegan con los modelos con pesos, fases 5 y 6): aplica `seed`,
   `device` y `gpu_memory_fraction`. Esta última llama
   `torch.cuda.set_per_process_memory_fraction` solo si el modelo usa torch.
@@ -326,7 +334,7 @@ suite WM extendida.
 | `--config PATH` | Obligatoria. YAML con `server`, `seed`, `device` y `world_model`. |
 | `--address ADDR` | Pisa `server.address`. |
 | `--smoke N` | No abre socket: corre `run_smoke` y sale con 0. Un modelo que no cumple lo mínimo del contrato, o una config inválida, levanta `ValueError` con el motivo (como `vla-env`). |
-| `--record DIR` | Activa o pisa `world_model.record.dir` (fase 5). |
+| `--record DIR` | Activa o pisa `world_model.record.dir` (`world_model_config(config, record)`), en los dos modos. Solo modelos de video. |
 | `--start PATH` | Inicio del smoke desde un `.npy` de cuadros (fase 6, para Wan). |
 
 **`run_smoke`:**
@@ -343,7 +351,7 @@ suite WM extendida.
 
 `SmokeReport` es una dataclass con `spec`, `sequences`, `steps`, `frames` (acciones de bajo
 nivel imaginadas), `seconds_encode`, `seconds_rollout` y la propiedad `frames_per_second`.
-En la fase 5 gana `videos`.
+Los videos del smoke quedan en `model.recorder.saved`.
 
 ### `ReachWorldModel` — `vla_wm/reach.py`
 
@@ -379,9 +387,12 @@ equivalente de `GymEnvironment`.
 def __init__(self, *, action_adapter: ActionAdapter, codec: ObservationCodec,
              success: SuccessDetector, max_steps: int, native_chunk: int,
              max_batch: int = 8, missing_cameras: Literal["hold", "drop"] = "hold",
-             proprio: Literal["hold", "zeros", "predicted"] = "hold",
+             proprio: Literal["hold", "zeros"] = "hold",
              recorder: RolloutRecorder | None = None, seed: int = 0) -> None
 ```
+
+`proprio="predicted"` no existe todavía: llega con un modelo que prediga el estado.
+`TYPE: ClassVar[str]` identifica al adaptador en `latent.info["type"]`.
 
 Llama `self._load()` al final, para que los pesos se carguen al construir y no en el
 primer pedido (lección del job 35608 en LIBERO: un trabajo lento dentro de un pedido vence
@@ -392,7 +403,7 @@ el timeout de Core).
 | Método | Comportamiento |
 |---|---|
 | `spec` | Arma el `WorldModelSpec` a partir de `action_adapter.env_action_dim`, de `codec.output_cameras(missing_cameras)` y de los parámetros. |
-| `encode(observation)` | Valida las cámaras de entrada y pasa las imágenes a cuadros nativos (`codec.to_native`). Llama `_encode_context`. Empaqueta `values` y `extras` (el contexto, más `start_images` y `start_proprio` para `hold`) e `info` (`type`, `step=0`, `instruction`). |
+| `encode(observation)` | Valida las cámaras de entrada y pasa las imágenes a cuadros nativos (`codec.to_native`). Llama `_encode_context`. El latente lleva en `extras` el contexto (`ctx.<clave>`), los cuadros nativos del inicio (`start_frames`, para el video), el `proprio` del inicio (`start_proprio`) y, con `hold`, las imágenes canónicas de las cámaras que el modelo no predice (`start_images.<cámara>`); en `info`, `type`, `step=0`, `instruction` y la meta del contexto (`ctx.<clave>`). `values` es un marcador. |
 | `rollout(latent, action_sequences)` | El algoritmo de "Ventanas y chunks" del diseño; ver el detalle abajo. |
 | `close()` | Cierra el `recorder` y llama `_unload()`. |
 
@@ -406,14 +417,17 @@ el timeout de Core).
    1. `ActionAdapter.to_native` sobre el chunk, que se parte en ventanas de
       `native_chunk` (la última ventana se rellena repitiendo la última acción).
    2. Por cada ventana: `_predict_window(contexts, actions)` devuelve los cuadros
-      `[B, native_chunk, H, W, 3]`; los cuadros de relleno se descartan.
+      `[B, native_chunk, V, H, W, 3]` (`V` vistas, las de `codec.cameras`); los cuadros
+      de relleno se descartan.
    3. Por cada cuadro y en orden, `success.probability`:
       - si supera el umbral, la secuencia termina en esa acción;
       - si `step` llega a `max_steps`, se trunca;
       - en ambos casos se descartan los cuadros siguientes.
    4. `_advance_context` con los cuadros válidos.
    5. Al terminar el chunk (o al cortarse), arma el `StepResult` del chunk con
-      `codec.to_observation` sobre el último cuadro válido.
+      `codec.to_images` sobre el último cuadro válido, más el `proprio` (`hold` o
+      `zeros`) y la `instruction`; `info` lleva `success`, `wm_steps`,
+      `proprio_predicted=False` y `predicted_cameras`.
 4. El `recorder` recibe cada cuadro y cierra el video de cada secuencia con su resultado.
 
 **Ganchos que implementa la subclase:**
@@ -421,9 +435,9 @@ el timeout de Core).
 | Gancho | Firma | Contrato |
 |---|---|---|
 | `_load` | `_load() -> None` | Carga pesos y piezas en `device`. Una sola vez. |
-| `_encode_context` | `_encode_context(frames: Array, observation: Observation) -> VideoContext` | `frames`: `[T, H, W, 3]` `uint8` nativos del inicio (`T=1` si la observación trae un solo instante). Devuelve el contexto que el modelo necesita para predecir. |
-| `_predict_window` | `_predict_window(contexts: list[VideoContext], actions: Array) -> Array` | `actions`: `[B, native_chunk, native_dim]` ya adaptadas. Devuelve `[B, native_chunk, H, W, 3]` `uint8`. Usa el generador de la base (`self._rng`) para que sea reproducible. |
-| `_advance_context` | `_advance_context(context: VideoContext, frames: Array) -> VideoContext` | Incorpora los cuadros nuevos al contexto (en Wan: desplaza la ventana de 4 cuadros de contexto y mantiene el cuadro de anclaje). |
+| `_encode_context` | `_encode_context(frames: Array, observation: Observation) -> VideoContext` | `frames`: `[T, V, H, W, 3]` `uint8` nativos del inicio (`T=1` si la observación trae un solo instante). Devuelve el contexto que el modelo necesita para predecir. |
+| `_predict_window` | `_predict_window(contexts: list[VideoContext], actions: Array) -> Array` | `actions`: `[B, native_chunk, native_dim]` ya adaptadas. Devuelve `[B, native_chunk, V, H, W, 3]` `uint8` (la base verifica forma y dtype). Usa el generador de la base (`self._rng`) para que sea reproducible. |
+| `_advance_context` | `_advance_context(context: VideoContext, frames: Array) -> VideoContext` | Incorpora los cuadros válidos (`[n, V, H, W, 3]`) al contexto (en Wan: desplaza la ventana de 4 cuadros de contexto y mantiene el cuadro de anclaje). |
 | `_unload` | `_unload() -> None` | Opcional: libera la GPU. |
 
 **Tipos auxiliares (dataclasses del módulo):**
@@ -431,7 +445,7 @@ el timeout de Core).
 - **`VideoContext`:** `arrays: dict[str, Array]` y `meta: dict[str, Any]`. Es el contenido
   propio del modelo y viaja en `LatentState.extras` e `info` con el prefijo `ctx.`.
 - **`SequenceState`:** el estado de una secuencia durante el rollout (`context`, `step`,
-  `done`, `last_frame`, `results`). No sale del proceso.
+  `done`, `last_frame`). No sale del proceso.
 
 **Semilla (D9):** `self._rng = np.random.default_rng(seed)` se re-siembra en cada `rollout`
 con `seed + n_llamadas`, así que una corrida completa es reproducible.
@@ -447,7 +461,7 @@ lo único que sabe cómo las quiere el modelo.
 
 | Miembro | Comportamiento |
 |---|---|
-| `__init__(env_action_dim, native_dim, *, mode: Literal["identity", "mean_std", "min_max"], stats: ActionStats \| None, gripper: Literal["identity", "libero_to_01", "flip"], select: list[int] \| None)` | `select` reordena o recorta dimensiones. `gripper` convierte la convención de LIBERO (−1 abierto, 1 cerrado) a la del modelo. |
+| `__init__(env_action_dim, *, native_dim=None, mode="identity", stats=None, gripper="identity", select=None)` | `select` reordena o recorta dimensiones (y fija `native_dim`). `gripper` convierte la convención de LIBERO (−1 abierto, 1 cerrado): `libero_to_01` la lleva a `[0, 1]` y `flip` le cambia el signo. `min_max` lleva `[low, high]` a `[-1, 1]`. |
 | `to_native(chunk: ActionChunk) -> Array` | `[len(chunk), native_dim]` `float32`. Aplica `select`, `gripper` y la normalización, en ese orden. |
 | `env_action_dim` | Lo que se publica en `spec.action_dim`. |
 
@@ -457,14 +471,15 @@ construir, no al predecir.
 ### `ObservationCodec` — `vla_wm/observations.py`
 
 **Responsabilidad:** traducir imágenes entre la convención canónica del harness y los
-cuadros nativos del modelo, y armar la `Observation` predicha.
+cuadros nativos del modelo. El reescalado es por vecino más cercano (sin dependencias).
 
 | Miembro | Comportamiento |
 |---|---|
 | `__init__(cameras: dict[str, str], *, native_size: int, canonical_size: int, rotate_180: bool, all_cameras: list[str])` | `cameras`: nombre canónico → vista del modelo. `all_cameras`: las que tiene el ambiente, para saber cuáles faltan. |
-| `to_native(observation) -> dict[str, Array]` | Por cada vista del modelo: CHW `float32` → HWC `uint8`, reescala a `native_size` y rota 180° si `rotate_180`. Una cámara de entrada que falta es `ValueError`. |
-| `to_observation(frames: dict[str, Array], start: LatentState, step_info) -> Observation` | Hace el camino inverso. Completa las cámaras faltantes según `missing_cameras` (`hold` toma `start.extras["start_images.<cam>"]`) y el `proprio` según la política. Copia la `instruction`. |
-| `output_cameras(missing_cameras) -> list[str]` | Las cámaras que publica el `spec`. |
+| `to_native(observation) -> Array` | `[V, native_size, native_size, 3]` `uint8`: por cada vista del modelo, CHW `float32` → HWC `uint8`, rota 180° si `rotate_180` y reescala. Una cámara de entrada que falta es `ValueError`. |
+| `to_canonical(frame) -> Array` | Una vista nativa → canónica `float32` CHW a `canonical_size`, deshaciendo la rotación. |
+| `to_images(frames, start_images, missing_cameras) -> dict[str, Array]` | `[V, H, W, 3]` → las imágenes canónicas de `output_cameras`; con `hold`, las que el modelo no predice salen de `start_images`. El `proprio` y la `instruction` los agrega `VideoWorldModel`. |
+| `output_cameras(missing_cameras) -> list[str]` y `missing` | Las cámaras que publica el `spec`, y las que el modelo no predice. |
 
 `rotate_180` existe por la misma razón que MAP-04 en LIBERO: el dataset y el simulador
 difieren en 180°, y el world model pudo entrenarse con cualquiera de los dos. La suite
@@ -476,8 +491,9 @@ WMAP fija el valor correcto.
 
 - **Responsabilidad:** decidir el éxito sobre cuadros predichos (D8).
 - **`probability(frames: Array, instructions: list[str]) -> Array`:** recibe `frames`
-  `[B, H, W, 3]` `uint8` nativos y devuelve `[B]` en `[0, 1]`.
-- **`threshold: float`:** el éxito es `probability >= threshold`.
+  `[B, V, H, W, 3]` `uint8` nativos y devuelve `[B]` en `[0, 1]`.
+- **`threshold: float`** (constructor, por defecto 0,5): el éxito es
+  `probability >= threshold` (`is_success`). Con `threshold=0`, todo cuadro es éxito.
 
 **`ClassifierSuccessDetector`:**
 
@@ -488,7 +504,8 @@ WMAP fija el valor correcto.
 - **Dependencias:** importa `torch` de forma perezosa; vive detrás del extra `wan`.
 
 **`NullSuccessDetector`:** siempre devuelve `0`. Es para modelos sin detector: sus
-secuencias solo terminan por `max_steps`.
+secuencias solo terminan por `max_steps` (salvo con `threshold=0`, que es lo que usa la
+fábrica de la suite WM para `always_success`).
 
 ### `RolloutRecorder` — `vla_wm/video.py`
 
@@ -499,11 +516,21 @@ porque `vla_wm` no depende de él.
 
 | Miembro | Comportamiento |
 |---|---|
-| `__init__(dir, fps=20, cameras=None, writer_factory=imageio_writer)` | `writer_factory` es inyectable para tests sin ffmpeg. |
-| `start(call_index, sequence_index, instruction)` | Abre `<dir>/<call>_<seq>_<tarea>.mp4.part`. |
-| `add(sequence_index, frame)` | Agrega un cuadro nativo (`uint8` HWC). |
+| `__init__(directory, fps=20, writer_factory=imageio_writer)` | `writer_factory` es inyectable para tests sin ffmpeg. |
+| `start(call_index, sequence_index, instruction)` | Abre `<dir>/<LLLL>_<SS>_<tarea>.partial.mp4`. |
+| `add(sequence_index, views)` | Agrega un cuadro: las vistas nativas `[V, H, W, 3]`, lado a lado. |
 | `finish(sequence_index, outcome)` | Renombra a `..._{success,truncated,open}.mp4`. `open` significa que la secuencia de acciones se acabó sin terminar. |
-| `close()` | Cierra todo lo abierto como `_incomplete`. |
+| `close()` | Cierra todo lo abierto como `_incomplete`. `saved` lista los videos terminados. |
+
+`build_recorder(config)` arma el grabador desde `record:` (un directorio o `{dir, fps}`).
+
+### `FakeVideoWorldModel` y `ScriptedSuccessDetector` — `vla_wm/testing/fake_video.py`
+
+Dobles deterministas de la base, sin GPU. Cada cuadro de `FakeVideoWorldModel` es un color
+uniforme cuyo rojo es la suma acumulada de la primera dimensión de las acciones; con
+`noise > 0`, el verde sale de `self._rng`. Registra `batch_sizes` y `windows` de cada
+llamada a `_predict_window` y `loads`. `ScriptedSuccessDetector(red)` da éxito cuando el
+rojo llega a `red`: con acciones de valor 1, en la acción número `red`.
 
 ### `WanLiberoWorldModel` — `vla_wm/wan.py` (extra `wan`)
 
@@ -569,7 +596,7 @@ sequenceDiagram
         end
         V->>M: _advance_context(cuadros válidos)
     end
-    V->>O: to_observation(último cuadro)
+    V->>O: to_images(último cuadro)
     O-->>V: Observation canónica
 ```
 

@@ -24,6 +24,8 @@ from vla_env.reach import ReachEnvironment
 from vla_wm import reach
 from vla_wm.reach import ReachWorldModel
 from vla_wm.server import WorldModelServer
+from vla_wm.success import NullSuccessDetector
+from vla_wm.testing import FakeVideoWorldModel
 
 pytestmark = pytest.mark.fast
 
@@ -166,3 +168,35 @@ def test_wsrv06_acepta_el_latente_viejo(
     finally:
         canal.close()
     assert len(respuesta["sequences"]) == 1
+
+
+class TestFakeVideoPorLaRed(WorldModelContract):
+    """La suite WM completa contra la base de video, a través del wire (el latente
+    lleva contexto, cuadros de inicio y proprio en ``extras``)."""
+
+    @pytest.fixture
+    def make_world_model(self) -> Iterator:
+        abiertos: list[tuple[WorldModelServer, WorldModelClient]] = []
+
+        def make(max_steps: int | None = None, always_success: bool = False) -> WorldModel:
+            model = FakeVideoWorldModel(
+                max_steps=max_steps or 20,
+                success=NullSuccessDetector(threshold=0.0 if always_success else 0.5),
+            )
+            server = WorldModelServer(model)
+            client = WorldModelClient(server.start(), timeout_s=5.0)
+            abiertos.append((server, client))
+            return client
+
+        yield make
+        for server, client in abiertos:
+            client.close()
+            server.stop()
+
+    @pytest.fixture
+    def sample_observation(self) -> Observation:
+        return FakeVideoWorldModel().smoke_start()
+
+    @pytest.fixture
+    def sample_chunk(self) -> ActionChunk:
+        return _chunk(0.0, 0.0)

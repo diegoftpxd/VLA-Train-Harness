@@ -13,6 +13,12 @@ dependencies = [
 [project.scripts]
 vla-wm = "vla_wm.cli:main"
 
+[project.optional-dependencies]
+video = [
+    "imageio>=2.38",
+    "imageio-ffmpeg>=0.6",
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

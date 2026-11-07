@@ -9,6 +9,9 @@ Definido en ``docs/world-model/World Model Architecture.md``. Dos modos:
   secuencias con la acción de prueba (``world_model.smoke_action``, o ceros)
   hasta ``max_steps``, verifica lo mínimo del contrato (formas, imágenes
   canónicas, ``reward=None``) e informa los tiempos.
+
+En los dos modos, ``--record DIR`` graba un MP4 por secuencia imaginada (pisa
+``world_model.record.dir``; solo modelos de video, ver ``vla_wm/video.py``).
 """
 
 from __future__ import annotations
@@ -42,9 +45,20 @@ def load_config(path: Path) -> dict[str, Any]:
     return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
 
 
-def build_server(config: dict[str, Any], address: str | None = None) -> WorldModelServer:
+def world_model_config(config: dict[str, Any], record: Path | None = None) -> dict[str, Any]:
+    """El bloque ``world_model``, con ``record.dir`` pisado por ``record`` si se da."""
+    bloque = dict(config.get("world_model", {}))
+    if record is not None:
+        previo = bloque.get("record")
+        bloque["record"] = {**(previo if isinstance(previo, dict) else {}), "dir": str(record)}
+    return bloque
+
+
+def build_server(
+    config: dict[str, Any], address: str | None = None, record: Path | None = None
+) -> WorldModelServer:
     """World model del bloque ``world_model`` servido en ``address`` (o en ``server.address``)."""
-    model = build_world_model(dict(config.get("world_model", {})))
+    model = build_world_model(world_model_config(config, record))
     direccion = address or config.get("server", {}).get("address", DEFAULT_ADDRESS)
     return WorldModelServer(model, direccion)
 
@@ -132,11 +146,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--smoke", type=int, metavar="N", help="Prueba local de N secuencias, sin red."
     )
+    parser.add_argument(
+        "--record", type=Path, metavar="DIR", help="Graba un MP4 por secuencia imaginada en DIR."
+    )
     args = parser.parse_args(argv)
 
     config = load_config(args.config)
     if args.smoke is not None:
-        bloque = dict(config.get("world_model", {}))
+        bloque = world_model_config(config, args.record)
         model = build_world_model(bloque)
         try:
             print(run_smoke(model, args.smoke, bloque.get("smoke_action")).text())
@@ -144,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
             model.close()
         return 0
 
-    server = build_server(config, args.address)
+    server = build_server(config, args.address, args.record)
     direccion = server.start()
     print(f"WorldModel atendiendo en {direccion}. Ctrl-C para salir.", flush=True)
     try:

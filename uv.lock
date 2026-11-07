@@ -4908,13 +4908,22 @@ dependencies = [
     { name = "vla-common" },
 ]
 
+[package.optional-dependencies]
+video = [
+    { name = "imageio" },
+    { name = "imageio-ffmpeg" },
+]
+
 [package.metadata]
 requires-dist = [
+    { name = "imageio", marker = "extra == 'video'", specifier = ">=2.38" },
+    { name = "imageio-ffmpeg", marker = "extra == 'video'", specifier = ">=0.6" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "pyzmq", specifier = ">=27.2.0" },
     { name = "vla-common", editable = "packages/vla_common" },
 ]
+provides-extras = ["video"]
 
 [[package]]
 name = "wandb"

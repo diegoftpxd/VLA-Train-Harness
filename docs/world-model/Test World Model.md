@@ -94,7 +94,7 @@ Ese archivo corre WM en memoria y WSRV por la red contra el modelo que construye
 | `ReachWorldModel` | `vla_wm/reach.py` | Modelo de referencia sin dependencias, para los tests `fast` y la integración local. |
 | `FakeWorldModel` | `vla_core/testing/fakes.py` | Doble en memoria de Core. |
 | `FakeVideoWorldModel` | `vla_wm/testing/fake_video.py` | Subclase determinista de `VideoWorldModel` para probar la base sin GPU. Ver abajo. |
-| `ScriptedSuccessDetector` | `vla_wm/testing/` | Da éxito en el cuadro `n` de cada secuencia; para probar los cortes de la base sin depender del contenido de los cuadros. |
+| `ScriptedSuccessDetector` | `vla_wm/testing/` | Da éxito cuando el rojo del cuadro llega a `red`: con `FakeVideoWorldModel` y acciones de valor 1, en la acción número `red`. Prueba los cortes de la base. |
 | `SlowWorldModel` | `vla_wm/testing/` | Duerme `delay_s` antes de responder; para los timeouts de Core. |
 | `WorldModelServer` y `WorldModelClient` | `vla_wm/server.py`, `vla_core/world_model.py` | El par servidor/cliente para WSRV. |
 | `vla-wm --smoke N --record DIR` y `scripts/check_wm_vs_env.py` | — | El chequeo rápido y la comparación con el simulador (WMAP). |
@@ -173,7 +173,7 @@ Todo en numpy, sin GPU.
 | OBS-03 | Una cámara de entrada que falta en la observación es `ValueError` con su nombre |
 | OBS-04 | `to_observation` arma la `Observation` con las cámaras de `output_cameras` y la `instruction` del inicio |
 | SUC-01 | `NullSuccessDetector` siempre da 0 |
-| SUC-02 | `ClassifierSuccessDetector` devuelve `[B]` en `[0, 1]` para un batch de cuadros. Se prueba con un clasificador de pesos aleatorios en CPU, sin los pesos de WoVR |
+| SUC-02 | `ClassifierSuccessDetector` devuelve `[B]` en `[0, 1]` para un batch de cuadros. Se prueba con un clasificador de pesos aleatorios en CPU, sin los pesos de WoVR (llega en la fase 6, con `torch`) |
 | SUC-03 | El umbral es inclusivo: `probability == threshold` cuenta como éxito |
 
 ### Videos (WVID) — `RolloutRecorder`
@@ -187,7 +187,7 @@ renombrado sea real (igual que VID en el Environment).
 | WVID-02 | Nombre `<call>_<seq>_<tarea>_{success,truncated,open}.mp4` según cómo terminó la secuencia |
 | WVID-03 | `close()` a mitad deja los abiertos como `_incomplete` y cierra los escritores |
 | WVID-04 | Grabar no cambia lo que devuelve `rollout`: igualdad exacta con y sin grabador |
-| WVID-05 | `record:` en la config arma el grabador; `--record` pisa `record.dir` |
+| WVID-05 | `record:` en la config arma el grabador; `--record` pisa `record.dir`; `record:` en un modelo que no es de video (`reach`) o con opciones desconocidas es `ValueError` |
 
 ### Modelo de referencia (REACH-WM) — `ReachWorldModel`
 
@@ -346,7 +346,7 @@ consume Core") y en `CLAUDE.md`.
 | Implementación | WM | VWM | ACT/OBS/SUC | WVID | WSRV | WCLI | LIBWM | WMAP | PERF |
 |---|---|---|---|---|---|---|---|---|---|
 | `FakeWorldModel` (doble de Core) | sí | — | — | — | sí (vía `WorldModelClient`) | — | — | — | — |
-| `ReachWorldModel` (referencia) | sí | — | — | sí | sí | sí | — | — | — |
+| `ReachWorldModel` (referencia) | sí | — | — | — (no graba) | sí | sí | — | — | — |
 | `FakeVideoWorldModel` (doble de la base) | sí | es la base de VWM | — | sí | sí | — | — | — | — |
 | `WanLiberoWorldModel` | sí (`heavy`) | heredada | sí (su config) | heredada | sí (`heavy`) | — | sí | sí | sí |
 | Futuro modelo de video (VLA-RFT, …) | sí | heredada | sí (su config) | heredada | sí | — | su propia suite análoga | sí, si hay simulador | sí |

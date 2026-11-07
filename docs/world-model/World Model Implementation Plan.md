@@ -45,8 +45,8 @@ commit.
 | 1 | Contrato en `vla_common` (`spec`, latente extendido, `close`) | `vla_common`, `vla_core` | `fast` + `slow` | local | ✅ `3fdd63e`; `slow` en job 37400 |
 | 2 | Paquete `vla_wm` con `ReachWorldModel`, servidor y CLI | `vla_wm` (nuevo), raíz | `fast` | local | ✅ |
 | 3 | Core con WorldModel por config, contra procesos `vla-wm` | `vla_core`, configs | `fast` + `distributed` | local | ✅ `distributed` en job 37422 |
-| 4 | Learner → Core → `vla-wm`, de punta a punta | tests, configs | `slow` | local | pendiente |
-| 5 | Base de video: `VideoWorldModel` y sus piezas | `vla_wm` | `fast` | local | pendiente |
+| 4 | Learner → Core → `vla-wm`, de punta a punta | tests, configs | `slow` | local | ✅ `c98a126`; jobs 37429/37431 |
+| 5 | Base de video: `VideoWorldModel` y sus piezas | `vla_wm` | `fast` | local | ✅ |
 | 6 | Adaptador Wan para LIBERO | `vla_wm` (extra `wan`), configs, slurm | `fast` + `heavy` | local + cluster | pendiente |
 | 7 | Fidelidad contra LIBERO y tiempos | `scripts`, slurm, docs | sbatch | cluster | pendiente |
 
@@ -235,7 +235,7 @@ no contra el fake dentro de Core.
 
 ### Cambios
 
-1. **`configs/ppo_wm_reach.yaml`**: RL en world model por Core con `configs/core/wm_reach.yaml`,
+1. **`configs/grpo_wm_reach.yaml`** (GRPO, no PPO: el flujo de world model usa ventajas por grupo): RL en world model por Core con `configs/core/wm_reach.yaml`,
    inicios fijos de `data.env_ids` (igual que E2E-ENV-02; `start_selector: reset` sigue sin
    servir con ambientes declarados).
 2. **`vla_core/tests/test_e2e_wm.py`**: reutiliza los umbrales de E2E-ENV-02 y la
@@ -250,7 +250,7 @@ no contra el fake dentro de Core.
 
 ### Integración verificada
 
-El flujo manual de `configs/ppo_wm_reach.yaml` (cuatro procesos) entrena y termina.
+El flujo manual de `configs/grpo_wm_reach.yaml` (cinco procesos) entrena y termina.
 
 ### Cierre
 
@@ -278,7 +278,7 @@ el adaptador de la fase 6 solo tenga que implementar los ganchos.
 5. **`vla_wm/video.py`**: `RolloutRecorder`, con `imageio` perezoso.
    - `imageio` e `imageio-ffmpeg` van en un extra `video` de `vla_wm`, que también
      incluye `wan`.
-   - Se conecta a `ReachWorldModel` y a `VideoWorldModel`, con `record:` y `--record`.
+   - Se conecta a `VideoWorldModel`, con `record:` y `--record`. **Desvío:** `ReachWorldModel` no graba (sus cuadros son negros de 8×8; no hay nada que mirar), y `record:` sobre él es error.
 6. **`vla_wm/factory.py`**: arma las piezas desde `action:`, `cameras:`, `success:` y
    `record:`.
 7. **`vla_wm/testing/`**: `FakeVideoWorldModel` y `ScriptedSuccessDetector`.
