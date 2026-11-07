@@ -241,8 +241,8 @@ Estas suites no prueban un modelo sino su encaje con Core y el Learner. Viven en
 |---|---|
 | WCFG-01 | Sin el bloque `world_model:`, `build_core` usa el WorldModel del `backend` (comportamiento actual) |
 | WCFG-02 | Con `world_model: {address}`, arma un `WorldModelClient` con `timeouts.world_model_s` y `retries` |
-| WCFG-03 | Una clave desconocida en `world_model:` o en `timeouts:` es `ValueError` |
-| WCFG-04 | `validate_world_model_spec`: `action_dim` distinto del de un ambiente declarado es error; una cámara del WM que ningún ambiente tiene es error; si coinciden, pasa |
+| WCFG-03 | Una clave desconocida en `world_model:` o en `timeouts:`, un `world_model:` sin `address` o con el backend `static`: `ValueError` |
+| WCFG-04 | `validate_world_model_spec`: `action_dim` distinto del de un ambiente es error; una cámara del WM que un ambiente no tiene es error (nombra el ambiente); si coinciden, o no hay ambientes, pasa. Core la aplica en el primer `simulate` y el error se repite hasta corregir la config |
 | WCFG-05 | Los configs de ejemplo `configs/core/wm_*.yaml` se construyen con `build_core` (con el WorldModel servido por un `ReachWorldModel` en el test) |
 
 ### Procesos reales (WDIST) — `distributed`
@@ -255,7 +255,7 @@ en el Environment.
 | WDIST-01 | Core con 2 `vla-env reach` y 1 `vla-wm reach`: `simulate` desde una observación de `reset` y desde `(episode_id, step)` devuelve pasos con recompensa |
 | WDIST-02 | **Imaginar = actuar** en reach: misma partida y mismas acciones dan, en `vla-wm reach` y en `vla-env reach`, las mismas observaciones y banderas en cada paso. Exacta, porque es la misma dinámica |
 | WDIST-03 | Matar el proceso `vla-wm` a mitad: `simulate` falla con error claro y los ambientes siguen operando; al relanzarlo, el siguiente `simulate` funciona (reconexión de `RpcChannel`) |
-| WDIST-04 | Al arrancar, Core valida el `spec` del `vla-wm` contra los ambientes; un `vla-wm` con otro `action_dim` impide arrancar con un mensaje claro |
+| WDIST-04 | En el primer `simulate`, Core valida el `spec` del `vla-wm` contra los ambientes; con un ambiente de otro `action_dim`, `simulate` falla al instante (no por timeout) con un mensaje que nombra ambos valores |
 
 ### De punta a punta (E2E-WM) — `slow`
 

@@ -19,6 +19,7 @@ con el ``ToyWorldModel`` de prueba.
 from __future__ import annotations
 
 from vla_common import wire
+from vla_common.environment import EnvSpec
 from vla_common.types import ActionChunk, Observation, StepResult
 from vla_common.world_model import (
     LatentState,
@@ -40,7 +41,30 @@ __all__ = [
     "handle_world_model",
     "latent_from_wire",
     "latent_to_wire",
+    "validate_world_model_spec",
 ]
+
+
+def validate_world_model_spec(wm_spec: WorldModelSpec, env_specs: dict[str, EnvSpec]) -> None:
+    """Levanta ``ValueError`` si el WorldModel no calza con algún ambiente.
+
+    Cada ambiente debe tener el mismo ``action_dim`` (la política actúa igual en el
+    ambiente y en el modelo) y todas las cámaras que el modelo predice (lo
+    imaginado tiene que parecerse a lo real, para la política y el Reward Model).
+    Sin ambientes, no hay nada que comparar.
+    """
+    for env_id, env_spec in env_specs.items():
+        if env_spec.action_dim != wm_spec.action_dim:
+            raise ValueError(
+                f"el WorldModel declara action_dim={wm_spec.action_dim} y el ambiente "
+                f"{env_id!r} {env_spec.action_dim}"
+            )
+        faltantes = [c for c in wm_spec.cameras if c not in env_spec.cameras]
+        if faltantes:
+            raise ValueError(
+                f"el WorldModel predice cámaras {faltantes} que el ambiente {env_id!r} no tiene "
+                f"(tiene {env_spec.cameras})"
+            )
 
 
 class WorldModelClient(WorldModel):

@@ -30,7 +30,7 @@ from vla_core.errors import (
     EpisodeAlreadyDone,
 )
 from vla_core.reward import RewardScorer, ScoreItem
-from vla_core.world_model import WorldModel
+from vla_core.world_model import WorldModel, WorldModelSpec, validate_world_model_spec
 
 
 class Core:
@@ -49,6 +49,10 @@ class Core:
         self._scorer = scorer
         self._world_model = world_model
         self._dataset = dataset
+        # El spec del WorldModel se valida contra los ambientes en el primer
+        # ``simulate`` (no al construir: los clientes conectan al primer uso y el
+        # orden de arranque de los procesos no importa).
+        self._world_model_validado = False
 
     def reset(
         self, env_ids: list[str], task: str | None = None, seed: int | None = None
@@ -133,9 +137,12 @@ class Core:
         action_sequences: list[list[ActionChunk]],
         with_reward: bool,
     ) -> list[list[StepResult]]:
+        spec = self._world_model.spec
+        if not self._world_model_validado:
+            self._validar_world_model(spec)
         # Las acciones se validan antes de tocar el WorldModel: una secuencia mal
         # formada no debe gastar un ``encode`` (en un modelo real, GPU).
-        check_action_sequences(action_sequences, self._world_model.spec.action_dim)
+        check_action_sequences(action_sequences, spec.action_dim)
         start_obs = self._resolve_start(start)
         latent = self._world_model.encode(start_obs)
         # El WorldModel devuelve StepResult sin recompensa (puede cortar una
@@ -247,6 +254,22 @@ class Core:
         return self._store.get(episode_id)
 
     def close(self) -> None:
-        # Cierra todos los ambientes registrados, disponibles o no.
+        # Cierra todos los ambientes registrados, disponibles o no, y el
+        # WorldModel (en un proceso ``vla-wm``, libera la GPU).
         for env_id in self._environments.registered():
             self._environments.get(env_id).close()
+        self._world_model.close()
+
+    def _validar_world_model(self, spec: WorldModelSpec) -> None:
+        """Compara el ``spec`` del WorldModel con el de cada ambiente disponible.
+
+        Un desacuerdo es error de configuración (``ValueError``) y se repite en
+        cada ``simulate`` hasta corregirlo; si coinciden, no se vuelve a mirar.
+        """
+        env_specs = {
+            env_id: self._environments.get(env_id).spec
+            for env_id in self._environments.registered()
+            if self._environments.is_available(env_id)
+        }
+        validate_world_model_spec(spec, env_specs)
+        self._world_model_validado = True

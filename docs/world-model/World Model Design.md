@@ -355,12 +355,17 @@ timeouts: { environment_s: 30, world_model_s: 600, retries: 1 }
 ```
 
 - `build_core` arma un `WorldModelClient` si existe el bloque `world_model:`. Si no
-  existe, usa el fake como hasta ahora.
-- **Al arrancar, Core pide `spec`** y verifica:
-  - `action_dim` contra los ambientes declarados, que deben coincidir;
-  - las cámaras del world model contra las del ambiente, que deben estar incluidas.
+  existe, usa el fake como hasta ahora. El bloque necesita el backend `fake` (el
+  gateway), y una clave desconocida en `world_model:` o en `timeouts:` es error.
+- **En el primer `simulate`, Core pide el `spec`** y verifica, contra cada ambiente
+  disponible:
+  - que el `action_dim` coincida;
+  - que el ambiente tenga todas las cámaras que el world model predice.
 
-  Un desacuerdo es error de config antes de entrenar.
+  Un desacuerdo es error de config y se repite en cada `simulate` hasta corregirlo.
+  **Desvío del borrador** (que validaba al arrancar): los clientes de Core conectan al
+  primer uso, así que el orden de arranque de `vla-core`, `vla-env` y `vla-wm` no
+  importa. Validar al arrancar habría obligado a levantar los otros procesos antes.
 - **`timeouts.world_model_s`** pasa a ser configurable. Los 10 s de hoy sirven para el
   fake, no para un modelo de difusión. Como referencia, el paper de WoVR reporta del orden
   de 23 cuadros por segundo, con un hardware no especificado. Un `simulate` de 16

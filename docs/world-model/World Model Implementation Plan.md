@@ -44,7 +44,7 @@ commit.
 |---|---|---|---|---|---|
 | 1 | Contrato en `vla_common` (`spec`, latente extendido, `close`) | `vla_common`, `vla_core` | `fast` + `slow` | local | ✅ `3fdd63e`; `slow` en job 37400 |
 | 2 | Paquete `vla_wm` con `ReachWorldModel`, servidor y CLI | `vla_wm` (nuevo), raíz | `fast` | local | ✅ |
-| 3 | Core con WorldModel por config, contra procesos `vla-wm` | `vla_core`, configs | `fast` + `distributed` | local | pendiente |
+| 3 | Core con WorldModel por config, contra procesos `vla-wm` | `vla_core`, configs | `fast` + `distributed` | local | ✅ `distributed` en job 37422 |
 | 4 | Learner → Core → `vla-wm`, de punta a punta | tests, configs | `slow` | local | pendiente |
 | 5 | Base de video: `VideoWorldModel` y sus piezas | `vla_wm` | `fast` | local | pendiente |
 | 6 | Adaptador Wan para LIBERO | `vla_wm` (extra `wan`), configs, slurm | `fast` + `heavy` | local + cluster | pendiente |
@@ -190,8 +190,11 @@ arrancar y lo cierra al salir.
    - `build_world_model_client`, con el bloque `world_model: {address}`;
    - `validate_world_model_spec`;
    - `timeouts` acepta `world_model_s`; una clave desconocida es error.
-   - `build_core` pide el `spec` al arrancar y valida contra los `environments:`
-     declarados. Sin bloque, todo queda como hoy.
+   - Sin bloque, todo queda como hoy.
+   - **Desvío:** el `spec` se valida contra los ambientes en el **primer `simulate`**
+     (`Core._validar_world_model`, con `validate_world_model_spec` en
+     `vla_core/world_model.py`), no al arrancar, para que el orden de arranque de los
+     procesos siga sin importar.
 2. **`CoreServer.shutdown()`**: llama `close()` del WorldModel.
 3. **Configs**: `configs/core/wm_reach.yaml` (Core + 2 `vla-env reach` + 1 `vla-wm
    reach`).

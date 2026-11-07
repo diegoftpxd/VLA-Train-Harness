@@ -23,7 +23,8 @@ packages/vla_common/src/vla_common/
 
 packages/vla_core/src/vla_core/
   world_model.py                 # WorldModelClient (+ reexporta el contrato)
-  builder.py                     # build_world_model_client, validate_world_model_spec
+  builder.py                     # build_world_model_client, timeouts.world_model_s
+  world_model.py                 # WorldModelClient, validate_world_model_spec
   testing/fakes.py               # FakeWorldModel (gana spec)
 
 packages/vla_wm/                 # paquete nuevo; NO depende de vla_core
@@ -238,24 +239,29 @@ El módulo reexporta `WorldModel`, `LatentState`, `WorldModelSpec` y `handle_wor
 desde `vla_common`, para que el código existente de Core que los importa de
 `vla_core.world_model` no cambie (D1).
 
-### `build_world_model_client(config, timeouts) -> WorldModel` — `vla_core/builder.py`
+### `build_world_model_client(config, timeouts) -> WorldModelClient` — `vla_core/builder.py`
 
-**Responsabilidad:** armar el WorldModel de Core desde la config.
+**Responsabilidad:** armar el cliente del WorldModel desde el bloque `world_model:`.
 
-- **Con un bloque `world_model: {address}`:** devuelve un `WorldModelClient` con
-  `timeouts.world_model_s` (por defecto 10) y `timeouts.retries`.
-- **Sin el bloque:** devuelve el que arma el `backend`, es decir, el fake como hasta hoy.
-- **Una clave desconocida en el bloque** es `ValueError`.
+- Devuelve un `WorldModelClient` con `timeouts.world_model_s` (por defecto 10) y
+  `timeouts.retries` (por defecto 1; la misma clave vale para los ambientes).
+- Conecta perezosamente: no contacta al proceso hasta el primer `simulate`.
+- **Una clave desconocida en el bloque, o la falta de `address`,** es `ValueError`.
+- `build_core` la llama solo si existe el bloque; sin él, Core usa el `FakeWorldModel`.
+  `build_core` también valida las claves de `timeouts:` (`environment_s`,
+  `world_model_s`, `retries`) y rechaza `world_model:` con el backend `static`.
 
-### `validate_world_model_spec(wm_spec, env_specs) -> None` — `vla_core/builder.py`
+### `validate_world_model_spec(wm_spec, env_specs) -> None` — `vla_core/world_model.py`
 
-**Responsabilidad:** detectar al arrancar una combinación de ambiente y world model que no
-calza. Levanta `ValueError` con el detalle si:
+**Responsabilidad:** detectar una combinación de ambiente y world model que no calza.
+Recibe `env_specs: dict[str, EnvSpec]` y levanta `ValueError` con el detalle si, para
+algún ambiente:
 
-- `wm_spec.action_dim` es distinto del `action_dim` de algún ambiente declarado;
-- alguna de `wm_spec.cameras` no está entre las cámaras de los ambientes.
+- `wm_spec.action_dim` es distinto de su `action_dim`;
+- alguna de `wm_spec.cameras` no está entre sus cámaras.
 
-No se llama si no hay ambientes declarados (configs de prueba con fakes).
+Sin ambientes no hay nada que comparar. La llama `Core` en el primer `simulate` (ver
+abajo); vive junto al cliente porque es una regla del WorldModel, no de la config.
 
 ### `FakeWorldModel` — `vla_core/testing/fakes.py`
 
@@ -265,11 +271,14 @@ suite WM extendida.
 
 ### `Core.simulate` y `CoreServer.shutdown`
 
-- **`Core.simulate`** no cambia de forma: llama `check_action_sequences` con el
-  `spec.action_dim` del WorldModel antes de `encode`, para que una secuencia mal formada
-  falle sin gastar GPU.
-- **`CoreServer.shutdown()`** llama `close()` del WorldModel, además de cerrar los
-  ambientes.
+- **`Core.simulate`** no cambia de forma:
+  - en el primer llamado, `_validar_world_model` compara el `spec` del WorldModel con
+    el de cada ambiente registrado y disponible (`validate_world_model_spec`); si
+    coinciden no se vuelve a mirar, y si no, el error se repite hasta corregir la config;
+  - llama `check_action_sequences` con el `spec.action_dim` del WorldModel antes de
+    `encode`, para que una secuencia mal formada falle sin gastar GPU.
+- **`Core.close()`** (lo llama `CoreServer.shutdown()`) cierra el WorldModel, además de
+  los ambientes.
 
 ---
 

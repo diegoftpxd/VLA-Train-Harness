@@ -334,7 +334,9 @@ environments:
 timeouts: { environment_s: 30, retries: 1 }   # un reset de LIBERO tarda más que 5 s
 ```
 
-`build_environments(entries, timeouts)` (en `builder.py`) arma ese registro: valida que cada entrada tenga `id` y `address` y que no haya ids repetidos, y no autoregistra (un `env_id` fuera de la config es `UnknownEnvironment`). `timeouts` acepta `environment_s` y `retries`; los de WorldModel y Reward Model se leerán cuando esos clientes se armen desde la config.
+`build_environments(entries, timeouts)` (en `builder.py`) arma ese registro: valida que cada entrada tenga `id` y `address` y que no haya ids repetidos, y no autoregistra (un `env_id` fuera de la config es `UnknownEnvironment`). `timeouts` acepta `environment_s`, `world_model_s` y `retries` (una clave desconocida es error); el del Reward Model se leerá cuando su cliente se arme desde la config.
+
+**WorldModel por config (fase 3 del World Model).** Con un bloque `world_model: {address}` (solo con el backend `fake`), `build_world_model_client` arma un `WorldModelClient` hacia un proceso `vla-wm` con `timeouts.world_model_s` (por defecto 10 s) y `retries`; sin el bloque, Core usa el `FakeWorldModel`. En el primer `simulate`, Core compara el `spec` del WorldModel con el de cada ambiente disponible (`validate_world_model_spec`: mismo `action_dim`, cámaras incluidas) y un desacuerdo es error de config; no se valida al arrancar para que el orden de arranque de los procesos no importe. `Core.close()` (vía `CoreServer.shutdown()`) cierra también el WorldModel. Ver `docs/world-model/`.
 
 **Ciclo de vida.** `CoreServer.stop()` solo libera el socket. `CoreServer.shutdown()` además cierra el backend, y `Core.close()` manda `close` a cada ambiente. La CLI `vla-core` usa `shutdown` al salir, así un proceso `vla-env` o un robot no queda abierto cuando Core se apaga. El `close` que manda el Learner por el protocolo **no** cierra el backend (`dispatch_request` solo lo confirma): el ciclo de vida del servidor es de quien lo levantó.
 

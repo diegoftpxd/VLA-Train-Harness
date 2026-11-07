@@ -170,7 +170,7 @@ environments:
 timeouts: { environment_s: 30, retries: 1 }
 ```
 
-Cablear WorldModel y Reward Model reales desde el YAML llega cuando esos componentes existan (los clientes `DEALER` ya están implementados y probados).
+El bloque `world_model: {address}` conecta un proceso `vla-wm` (ver `configs/core/wm_reach.yaml` y `docs/world-model/`), con `timeouts.world_model_s`; Core valida su `spec` contra los ambientes en el primer `simulate`. Cablear el Reward Model real desde el YAML llega cuando ese componente exista (su cliente `DEALER` ya está implementado y probado).
 
 ## Transporte y protocolo
 

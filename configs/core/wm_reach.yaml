@@ -1,0 +1,19 @@
+# Core conectado a dos procesos Environment `reach` (vla-env) y a un proceso
+# WorldModel `reach` (vla-wm); Reward Model y Dataset fake. Ver
+# docs/world-model/World Model Design.md ("Cómo lo consume Core").
+#
+# Cuatro terminales (el orden no importa: Core conecta al primer uso):
+#   uv run vla-env --config configs/env/reach.yaml --address tcp://127.0.0.1:5601
+#   uv run vla-env --config configs/env/reach.yaml --address tcp://127.0.0.1:5602
+#   uv run vla-wm  --config configs/wm/reach.yaml  --address tcp://127.0.0.1:5701
+#   uv run vla-core --config configs/core/wm_reach.yaml
+#
+# En el primer `simulate`, Core compara el `spec` del WorldModel con el de los
+# ambientes (mismo action_dim, cámaras incluidas): un desacuerdo es error.
+server: { address: "tcp://127.0.0.1:5555" }
+backend: { type: fake }
+environments:
+  - { id: reach-0, address: "tcp://127.0.0.1:5601" }
+  - { id: reach-1, address: "tcp://127.0.0.1:5602" }
+world_model: { address: "tcp://127.0.0.1:5701" }
+timeouts: { environment_s: 5, world_model_s: 10, retries: 1 }
