@@ -328,7 +328,7 @@ licencia Apache-2.0). Se elige lo que instale limpio en `.venv-wm` sin arrastrar
 de entrenamiento de RLinf. **Las dependencias resultantes se confirman con el usuario
 antes de `uv add`.**
 
-### Estado de la fase 6 (2026-11-07), para retomar
+### Estado de la fase 6 (2026-11-08), para retomar
 
 **Hecho:**
 
@@ -347,38 +347,44 @@ antes de `uv add`.**
   - `smoke_wan.py`: reproduce el `reset` sin KIR del backend de RLinf, genera 4 chunks
     quieto y 4 avanzando en x, mide tiempo y memoria por chunk, corre el clasificador y
     graba un MP4 por recorrido en `out/` (resumen en `out/resumen_<dtype>.json`).
-- **Primer intento en GPU (job 37440, `hydra`, TITAN RTX de 24 GB, driver 610.43.02):** se
-  canceló a pedido del usuario mientras cargaba el modelo. No hay resultados.
+- **Primer intento en GPU (job 37440):** se canceló a pedido del usuario mientras cargaba.
+- **Prueba de factibilidad pasada (2026-11-08, job 37586, `hydra`, TITAN RTX de 24 GB, bf16,
+  4 CPUs y 48 GB de RAM):** log en `wm_wan_exp/logs/smoke_bf16.log`, videos y resumen en
+  `wm_wan_exp/out/` (`quieto_bf16.mp4`, `avance_x_bf16.mp4`, `resumen_bf16.json`,
+  `contacto_bf16.png` con los cuadros 0, 8, 16, 24 y 32 de cada recorrido).
+  - torch informa bf16 nativo en Turing (cc 7.5) y corre sin errores; no hizo falta fp16.
+  - Carga: 139 s (lectura desde NFS); 10,7 GiB en GPU tras cargar; pico de 13,5 GiB por
+    recorrido con batch 1. En una GPU de 24 GB entra el modelo con margen para batch chico.
+  - Tiempo por chunk de 8 cuadros: 9,8 s el primero (calentamiento), luego 5,0–5,1 s
+    (~0,63 s por cuadro imaginado).
+  - Calidad: la escena se mantiene coherente 32 cuadros. En "quieto" el brazo no se mueve
+    (diferencia media contra el cuadro 0 de 1,4 a 2,2 niveles de gris); en "avance_x" el
+    brazo baja y avanza de forma progresiva (3,1 → 7,6). El modelo responde a la acción.
+  - El clasificador dio 0 en todos los cuadros de los dos recorridos, lo esperable sin
+    completar la tarea.
 
 **Para retomar:**
 
-1. Correr la prueba en una GPU. Hay que cuidar el pedido de recursos: en `hydra` quedaban
-   solo 2 CPUs y unos 28 GB de RAM libres, y un pedido de 8 CPUs y 48 GB quedó en cola
-   como "ReqNodeNotAvail". El modelo pesa unos 13 GB en RAM antes de pasar a la GPU.
+1. **Decidir con el usuario las dependencias del extra `wan`**: el fork de DiffSynth como
+   dependencia git fijada a un commit, o copiar solo la inferencia (`wan_video_new.py`, el
+   DiT, el VAE y `reward_model.py`) en `vla_wm/_wan/` con el aviso de licencia Apache-2.0.
+2. Seguir con 6b: `WanLiberoWorldModel` con los valores de 6a (`VideoContext` con cuadros y
+   acciones previas), `ClassifierSuccessDetector`, configs, LIBWM y
+   `slurm/wm_libero_check.sbatch`. Para el sbatch: pedir 4 CPUs y 48 GB de RAM (con 2 CPUs y
+   24 GB el job anterior quedaba justo) y considerar el costo de 5 s por chunk al fijar
+   `timeouts.world_model_s` (el default de 10 s no alcanza para un batch de varios chunks).
+3. Para reproducir la prueba:
 
    ```bash
    cd /mnt-homes/wapol/asoto/diegoftpxd/wm_wan_exp
    srun --partition=ialab-low-unlimit --qos=debug --nodelist=hydra --gres=gpu:titan_rtx:1 \
-        --cpus-per-task=2 --mem=24G --time=01:00:00 \
+        --cpus-per-task=4 --mem=48G --time=01:00:00 \
         --comment="Prueba de factibilidad del world model WoVR (Wan2.2) para LIBERO" \
         bash -lc 'cd /mnt-homes/wapol/asoto/diegoftpxd/wm_wan_exp && \
           HF_HOME=/mnt-homes/wapol/asoto/diegoftpxd/VLA-Train-Harness/.hf_cache \
           uv run --no-sync python smoke_wan.py --weights weights/RLinf-Wan-LIBERO-Spatial \
-            --out out --dtype bf16 --chunks 4' 2>&1 | tee logs/smoke.log
+            --out out --dtype bf16 --chunks 4' 2>&1 | tee logs/smoke_bf16.log
    ```
-
-   Si bf16 falla o es demasiado lento en Turing, repetir con `--dtype fp16`. Importar el
-   pipeline tarda varios minutos (torch y diffsynth sobre NFS): no es un cuelgue.
-2. Mirar los MP4 de `out/`: el recorrido "quieto" debería dejar la escena casi fija y
-   "avance_x" mover el brazo. Anotar el tiempo por chunk, el pico de memoria y lo que dio
-   el clasificador.
-3. Con eso, **decidir con el usuario las dependencias del extra `wan`**: el fork de
-   DiffSynth como dependencia git fijada a un commit, o copiar solo la inferencia
-   (`wan_video_new.py`, el DiT, el VAE y `reward_model.py`) en `vla_wm/_wan/` con el aviso
-   de licencia Apache-2.0.
-4. Seguir con 6b: `WanLiberoWorldModel` con los valores de 6a (`VideoContext` con cuadros y
-   acciones previas), `ClassifierSuccessDetector`, configs, LIBWM y
-   `slurm/wm_libero_check.sbatch`.
 
 **Notas:**
 
