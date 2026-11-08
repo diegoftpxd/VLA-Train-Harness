@@ -356,7 +356,7 @@ DiffSynth-Studio (`RLinf/diffsynth-studio`, commit `2a2e05f`) y en
 | Orientación | El código no rota ni voltea; los cuadros de inicio salen de `dataset/traj*.npy` (arrays de objetos con dicts por cuadro; `image` en HWC `uint8`, leídos con `allow_pickle`) | Sigue abierto: si coinciden con nuestras canónicas o con las del simulador lo decide WMAP-02 |
 | Clasificador | `ResnetRewModel`: imagen 256×256 en `[-1, 1]`, `float32`; la salida se **redondea** a 0/1. El ambiente de RLinf marca éxito si el máximo del chunk es ≥ 0,9 | `ClassifierSuccessDetector` binario; `threshold` 0,5 o 0,9 dan lo mismo |
 | Precisión | El pipeline corre en bf16 con `autocast`; el clasificador en `float32`. flash-attn es **opcional** (si falta, usa `scaled_dot_product_attention`) | En Turing (TITAN RTX), sin bf16 nativo, hay que probar bf16 y, si falla, fp16 |
-| Dependencias | El fork de DiffSynth (sin versión publicada) más `modelscope`, `timm`, `einops`, `transformers`, `accelerate`, `peft`, `safetensors`, etc. RLinf fija torch 2.11; con torch 2.6 no está probado | Ver "Estado de la fase 6" en el plan |
+| Dependencias | El fork de DiffSynth (sin versión publicada) más `modelscope`, `timm`, `einops`, `transformers`, `accelerate`, `peft`, `safetensors`, etc. RLinf fija torch 2.11; con torch 2.6 funciona (job 37586) | **Decidido:** el fork como dependencia git fijada al commit `2a2e05f` en el extra `wan` de `vla_wm`, con sus dependencias listadas; conflicto con `openvla`/`pi0`; venv propio `.venv-wm` |
 | Latencia | Sin medir: la primera prueba en GPU se canceló antes de terminar de cargar | Pendiente (smoke y PERF) |
 
 ---

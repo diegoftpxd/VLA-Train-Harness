@@ -18,6 +18,32 @@ video = [
     "imageio>=2.38",
     "imageio-ffmpeg>=0.6",
 ]
+# World model de WoVR (Wan2.2 para LIBERO). El código de inferencia es el fork de
+# DiffSynth-Studio de RLinf, fijado a un commit (ver [tool.uv.sources]). El fork no
+# declara dependencias (install_requires vacío), así que van acá las que usa: las de su
+# requirements.txt más timm, matplotlib y seaborn, que importa al cargar. Es el mismo
+# conjunto que pasó la prueba de factibilidad en hydra (job 37586).
+wan = [
+    "vla-wm[video]",
+    "accelerate",
+    "diffsynth",
+    "einops",
+    "ftfy",
+    "huggingface-hub",
+    "matplotlib",
+    "modelscope",
+    "pandas",
+    "peft",
+    "protobuf",
+    "pynvml",
+    "safetensors",
+    "seaborn",
+    "sentencepiece",
+    "timm",
+    "torch>=2.6",
+    "torchvision",
+    "transformers>=4.51,<4.58",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -26,5 +52,20 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/vla_wm"]
 
+[tool.hatch.metadata]
+# Permite la dependencia por referencia directa del fork de DiffSynth (extra `wan`).
+allow-direct-references = true
+
+# El extra `wan` pide transformers>=4.51,<4.58: choca con openvla (==4.40.1) y con el
+# transformers de git de pi0. Se resuelven por separado; el proceso vla-wm usa su propio
+# venv (ver slurm/README.md).
+[tool.uv]
+conflicts = [
+    [{ extra = "wan" }, { package = "vla-learner", extra = "openvla" }],
+    [{ extra = "wan" }, { package = "vla-learner", extra = "pi0" }],
+]
+
 [tool.uv.sources]
 vla-common = { workspace = true }
+vla-wm = { workspace = true }
+diffsynth = { git = "https://github.com/RLinf/diffsynth-studio", rev = "2a2e05fa1f724828b243f272540989b19a6e54f8" }

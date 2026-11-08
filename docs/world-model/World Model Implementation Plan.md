@@ -365,9 +365,26 @@ antes de `uv add`.**
 
 **Para retomar:**
 
-1. **Decidir con el usuario las dependencias del extra `wan`**: el fork de DiffSynth como
-   dependencia git fijada a un commit, o copiar solo la inferencia (`wan_video_new.py`, el
-   DiT, el VAE y `reward_model.py`) en `vla_wm/_wan/` con el aviso de licencia Apache-2.0.
+1. ✅ **Dependencias del extra `wan` (decidido con el usuario, 2026-11-08):** el fork de
+   DiffSynth de RLinf como **dependencia git fijada al commit**
+   `2a2e05fa1f724828b243f272540989b19a6e54f8` (`[tool.uv.sources]` de `vla_wm`). Se probó
+   vendorizar solo la inferencia en `vla_wm/_wan/` y se descartó a pedido del usuario. El
+   fork no declara dependencias, así que el extra lista las que usa (las de su
+   `requirements.txt` más `timm`, `matplotlib` y `seaborn`, que importa al cargar) y el
+   extra `video`. El extra choca con `openvla` y `pi0` por `transformers` (pide
+   `>=4.51,<4.58`; quedó 4.53.3): se declaran como conflictos en `[tool.uv]` de `vla_wm`
+   y el proceso usa su propio venv. El lock solo agregó paquetes, no cambió ninguna
+   versión existente (`fast` verde en el job 37593). **Verificado en `hydra` (job 37595):** `smoke_wan.py` corrido con el
+   `python` de `.venv-wm` (diffsynth instalado desde git, torch 2.6.0+cu124) da videos
+   idénticos píxel a píxel a los del job 37586 y la misma memoria (pico de 13,5 GiB). No hay extra en la raíz: se instala
+   con
+
+   ```bash
+   UV_PROJECT_ENVIRONMENT=.venv-wm uv sync --package vla-wm --extra wan
+   ```
+
+   (resolver el lock tarda ~17 min y la instalación ~20 min sobre NFS; se hace en el nodo
+   de login).
 2. Seguir con 6b: `WanLiberoWorldModel` con los valores de 6a (`VideoContext` con cuadros y
    acciones previas), `ClassifierSuccessDetector`, configs, LIBWM y
    `slurm/wm_libero_check.sbatch`. Para el sbatch: pedir 4 CPUs y 48 GB de RAM (con 2 CPUs y
@@ -394,10 +411,10 @@ antes de `uv add`.**
 
 ### 6b. Cambios
 
-1. **Extra `wan`** en `vla_wm`: `torch` (índice `pytorch-cu124`, como el resto del
-   workspace), lo necesario para el VAE y el transformer de Wan2.2, y el extra `video`. En
-   la raíz, el extra `wm-wan = ["vla-wm[wan]"]`. En `[tool.uv]` se declara el conflicto
-   con `pi0`/`libero` si el lock no los resuelve juntos: el proceso usa su propio venv.
+1. ✅ **Extra `wan`** en `vla_wm`: el fork de DiffSynth fijado por commit, sus
+   dependencias y el extra `video`; conflictos con `openvla` y `pi0` en `[tool.uv]`. Sin
+   extra en la raíz: `.venv-wm` se sincroniza con `uv sync --package vla-wm --extra wan`
+   (ver "Estado de la fase 6").
 2. **`vla_wm/wan.py`**: `WanLiberoWorldModel` (los ganchos de `VideoWorldModel` y
    `smoke_start()` desde `dataset/traj*.npy`), con caché de pesos por `checkpoint` para la
    fábrica de la suite.
