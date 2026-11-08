@@ -11,8 +11,10 @@ construirlo: una clave desconocida es ``ValueError`` con la lista válida, no un
 
 Un modelo de video (subclase de ``VideoWorldModel``) recibe sus piezas armadas
 desde sub-bloques: ``action:`` → ``ActionAdapter``, ``observation:`` →
-``ObservationCodec`` y ``success:`` → ``SuccessDetector``. ``record:`` (solo en
-modelos de video) le asigna un ``RolloutRecorder``.
+``ObservationCodec`` y ``success:`` → ``SuccessDetector`` (``null`` o
+``classifier``). ``record:`` (solo en modelos de video) le asigna un
+``RolloutRecorder``. ``device``, ``dtype`` y ``gpu_memory_fraction`` son claves
+del bloque de los modelos con pesos (``wan_libero``), que las aplican al cargar.
 """
 
 from __future__ import annotations
@@ -26,7 +28,12 @@ import numpy as np
 from vla_common.world_model import WorldModel
 from vla_wm.actions import ActionAdapter, ActionStats
 from vla_wm.observations import ObservationCodec
-from vla_wm.success import NullSuccessDetector, SuccessDetector
+from vla_wm.success import (
+    WAN_INSTALL,
+    ClassifierSuccessDetector,
+    NullSuccessDetector,
+    SuccessDetector,
+)
 from vla_wm.video import build_recorder
 from vla_wm.video_model import VideoWorldModel
 
@@ -35,10 +42,14 @@ WORLD_MODEL_TYPES = {
     "reach": "vla_wm.reach:ReachWorldModel",
     # Modelo de video falso y determinista: prueba la base, la CLI y los videos sin pesos.
     "fake_video": "vla_wm.testing.fake_video:FakeVideoWorldModel",
+    # WoVR/RLinf sobre Wan2.2 (extra `wan`, venv propio). El módulo importa torch y
+    # el fork de DiffSynth recién al cargar: sin el extra, el error sale de `_load`
+    # con el comando de instalación (WCLI-04).
+    "wan_libero": "vla_wm.wan:WanLiberoWorldModel",
 }
 
-# Grupo opcional de uv que necesita cada modelo con dependencias.
-EXTRAS: dict[str, str] = {}
+# Cómo se instalan las dependencias opcionales de cada modelo.
+INSTALL: dict[str, str] = {"wan_libero": WAN_INSTALL}
 
 # Claves del bloque que no son del constructor: las usa la CLI.
 _CLAVES_DE_LA_CLI = ("type", "smoke_action", "record")
@@ -54,10 +65,9 @@ def _clase(tipo: str) -> type[WorldModel]:
     try:
         return getattr(importlib.import_module(modulo), nombre)
     except ImportError as error:
-        extra = EXTRAS.get(tipo, tipo)
+        comando = INSTALL.get(tipo, f"uv sync --package vla-wm --extra {tipo}")
         raise ImportError(
-            f"el world model {tipo!r} necesita dependencias opcionales: "
-            f"`uv sync --extra {extra}` ({error})"
+            f"el world model {tipo!r} necesita dependencias opcionales: {comando} ({error})"
         ) from error
 
 
@@ -74,7 +84,9 @@ def _success(config: dict[str, Any]) -> SuccessDetector:
     tipo = opciones.pop("type", "null")
     if tipo == "null":
         return NullSuccessDetector(**opciones)
-    raise ValueError(f"detector de éxito desconocido: {tipo!r}. Disponibles: null")
+    if tipo == "classifier":
+        return ClassifierSuccessDetector(**opciones)
+    raise ValueError(f"detector de éxito desconocido: {tipo!r}. Disponibles: classifier, null")
 
 
 def _piezas_de_video(opciones: dict[str, Any]) -> dict[str, Any]:

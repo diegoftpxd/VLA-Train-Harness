@@ -69,3 +69,10 @@ conflicts = [
 vla-common = { workspace = true }
 vla-wm = { workspace = true }
 diffsynth = { git = "https://github.com/RLinf/diffsynth-studio", rev = "2a2e05fa1f724828b243f272540989b19a6e54f8" }
+vla-core = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "vla-core",
+]

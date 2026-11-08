@@ -131,8 +131,12 @@ class VideoWorldModel(WorldModel):
         ``[B, native_chunk, V, H, W, 3]`` ``uint8``. Lo aleatorio sale de ``self._rng``."""
 
     @abstractmethod
-    def _advance_context(self, context: VideoContext, frames: Array) -> VideoContext:
-        """Incorpora los cuadros válidos (``[n, V, H, W, 3]``) al contexto."""
+    def _advance_context(
+        self, context: VideoContext, frames: Array, actions: Array
+    ) -> VideoContext:
+        """Incorpora al contexto los cuadros válidos (``[n, V, H, W, 3]``) y las
+        acciones nativas que los produjeron (``[n, native_dim]``): un modelo como
+        Wan condiciona también con las acciones previas."""
 
     def _unload(self) -> None:
         """Libera lo que cargó ``_load`` (la GPU). Por defecto, nada."""
@@ -292,7 +296,12 @@ class VideoWorldModel(WorldModel):
                     if estado.step >= self._spec.max_steps:
                         cortado[j] = True
                         break
-                estado.context = self._advance_context(estado.context, cuadros[b, :usados])
+                inicio_ventana = ventana * ancho
+                estado.context = self._advance_context(
+                    estado.context,
+                    cuadros[b, :usados],
+                    acolchadas[j][inicio_ventana : inicio_ventana + usados],
+                )
                 estado.last_frame = cuadros[b, usados - 1]
             ventana += 1
 

@@ -29,7 +29,8 @@ packages/vla_core/src/vla_core/
 
 packages/vla_wm/                 # paquete nuevo; NO depende de vla_core
   pyproject.toml                 # base: vla-common, pyzmq, numpy, pyyaml
-                                 # extra wan: torch, código de inferencia de Wan, imageio
+                                 # extra wan: torch, el fork de DiffSynth de RLinf (git, fijado), imageio
+                                 # grupo dev: pytest y vla-core (los tests heavy corren en .venv-wm)
   src/vla_wm/
     server.py                    # WorldModelServer
     factory.py                   # build_world_model, WORLD_MODEL_TYPES
@@ -47,7 +48,7 @@ configs/wm/                      # reach.yaml, wan_libero_{spatial,object,goal}.
 configs/core/wm_reach.yaml       # Core + vla-wm reach
 configs/core/wm_libero.yaml      # Core + vla-env LIBERO + vla-wm Wan
 scripts/check_wm_vs_env.py       # suite WMAP (fidelidad contra LIBERO)
-slurm/wm_libero_check.sbatch     # smoke + LIBWM heavy + WMAP en el cluster
+slurm/wm_libero_check.sbatch     # smoke + LIBWM heavy en el cluster (WMAP: fase 7)
 ```
 
 **Reglas de dependencia** (las verifica ARCH-WM):
@@ -90,7 +91,7 @@ classDiagram
         #_load()
         #_encode_context(frames, observation) VideoContext
         #_predict_window(contexts, actions) Array
-        #_advance_context(context, frames) VideoContext
+        #_advance_context(context, frames, actions) VideoContext
     }
     class WanLiberoWorldModel
     class ActionAdapter
@@ -423,7 +424,7 @@ el timeout de Core).
       - si supera el umbral, la secuencia termina en esa acción;
       - si `step` llega a `max_steps`, se trunca;
       - en ambos casos se descartan los cuadros siguientes.
-   4. `_advance_context` con los cuadros válidos.
+   4. `_advance_context` con los cuadros válidos y las acciones nativas que los produjeron (sin las de relleno).
    5. Al terminar el chunk (o al cortarse), arma el `StepResult` del chunk con
       `codec.to_images` sobre el último cuadro válido, más el `proprio` (`hold` o
       `zeros`) y la `instruction`; `info` lleva `success`, `wm_steps`,
@@ -437,7 +438,7 @@ el timeout de Core).
 | `_load` | `_load() -> None` | Carga pesos y piezas en `device`. Una sola vez. |
 | `_encode_context` | `_encode_context(frames: Array, observation: Observation) -> VideoContext` | `frames`: `[T, V, H, W, 3]` `uint8` nativos del inicio (`T=1` si la observación trae un solo instante). Devuelve el contexto que el modelo necesita para predecir. |
 | `_predict_window` | `_predict_window(contexts: list[VideoContext], actions: Array) -> Array` | `actions`: `[B, native_chunk, native_dim]` ya adaptadas. Devuelve `[B, native_chunk, V, H, W, 3]` `uint8` (la base verifica forma y dtype). Usa el generador de la base (`self._rng`) para que sea reproducible. |
-| `_advance_context` | `_advance_context(context: VideoContext, frames: Array) -> VideoContext` | Incorpora los cuadros válidos (`[n, V, H, W, 3]`) al contexto (en Wan: desplaza la ventana de 4 cuadros de contexto y mantiene el cuadro de anclaje). |
+| `_advance_context` | `_advance_context(context: VideoContext, frames: Array, actions: Array) -> VideoContext` | Incorpora al contexto los cuadros válidos (`[n, V, H, W, 3]`) y las acciones nativas que los produjeron (`[n, native_dim]`). En Wan: mantiene el cuadro y la acción de anclaje y desplaza los 4 últimos cuadros y acciones. **Desvío (fase 6b):** el borrador recibía solo los cuadros, pero Wan condiciona también con las 5 acciones previas (reconocimiento 6a); VWM-03 verifica que lleguen las válidas, sin las de relleno. |
 | `_unload` | `_unload() -> None` | Opcional: libera la GPU. |
 
 **Tipos auxiliares (dataclasses del módulo):**
@@ -498,10 +499,20 @@ WMAP fija el valor correcto.
 **`ClassifierSuccessDetector`:**
 
 - **Qué es:** el clasificador ResNet de WoVR (`resnet_rm.pth`).
-- **Constructor:** `__init__(weights: str, threshold=0.5, device="cuda", task_embedding:
-  bool = False)`. Con `task_embedding=True` se usa la variante condicionada por tarea
-  (`TaskEmbedResnetRewModel` en RLinf), y entonces sí usa `instructions`.
-- **Dependencias:** importa `torch` de forma perezosa; vive detrás del extra `wan`.
+- **Constructor:** `__init__(weights: str, threshold=0.5, device=None, task_embedding=False,
+  task_suite=None, batch_size=64)`. Con `task_embedding=True` se usa la variante
+  condicionada por tarea (`TaskEmbedResnetRewModel` en RLinf), que necesita `task_suite` y
+  sí usa `instructions`.
+- **Carga:** `load(base_dir=None, device=None)`. Una ruta relativa se busca en `base_dir`
+  (el adaptador pasa su checkpoint) y, sin `device` propio, corre en el del modelo. Si
+  nadie llamó `load`, la primera `probability` carga en `cuda`.
+- **Entrada y salida:** la primera vista de cada cuadro, CHW `float32` en `[-1, 1]` (como
+  RLinf); la salida del clasificador ya viene redondeada a 0/1, así que `threshold` 0,5 o
+  0,9 dan lo mismo.
+- **`from_module(module, ...)`:** el detector sobre un módulo ya armado; SUC-02 lo usa con
+  una red de pesos aleatorios en CPU.
+- **Dependencias:** importa `torch` y el fork de DiffSynth de forma perezosa; vive detrás
+  del extra `wan`. En la fábrica es `success: {type: classifier, weights: resnet_rm.pth}`.
 
 **`NullSuccessDetector`:** siempre devuelve `0`. Es para modelos sin detector: sus
 secuencias solo terminan por `max_steps` (salvo con `threshold=0`, que es lo que usa la
@@ -535,21 +546,35 @@ rojo llega a `red`: con acciones de valor 1, en la acción número `red`.
 ### `WanLiberoWorldModel` — `vla_wm/wan.py` (extra `wan`)
 
 **Responsabilidad:** el adaptador de WoVR/RLinf (D7). Hereda de `VideoWorldModel` e
-implementa solo los ganchos. Es el **único** módulo que conoce el código de Wan.
+implementa solo los ganchos. Es el **único** módulo que conoce el código de Wan. Reproduce
+`WanBackend` de RLinf (`rlinf/envs/sim/world_model/backend/wan.py`, commit `1bf7898`) con
+los valores del reconocimiento 6a.
 
 | Miembro | Comportamiento |
 |---|---|
-| `__init__(checkpoint, *, num_inference_steps=5, context_frames=5, device="cuda", dtype="bfloat16", **base)` | `checkpoint`: id de HF (`RLinf/RLinf-Wan-LIBERO-Spatial`) o directorio local con `model-00001.safetensors` y `Wan2.2_VAE.pth`. Pasa `**base` a `VideoWorldModel`. |
-| `_load` | Descarga y carga el transformer de difusión y el VAE de Wan2.2 en `device`/`dtype`. |
-| `_encode_context` | Codifica con el VAE el cuadro de anclaje y los de contexto. Si la observación trae un solo instante, repite el cuadro para completar `context_frames`. |
-| `_predict_window` | Corre `num_inference_steps` pasos de difusión condicionados por las acciones (por normalización modulada y atención cruzada) y decodifica con el VAE. |
-| `_advance_context` | Mantiene el cuadro de anclaje limpio y desplaza los de contexto. |
-| `smoke_start()` | Toma un cuadro de `dataset/traj*.npy` del checkpoint, para `--smoke` sin ambiente. |
+| `__init__(checkpoint, *, action_adapter, codec, success, max_steps, native_chunk=8, num_inference_steps=5, max_batch=2, device="cuda", dtype="bfloat16", gpu_memory_fraction=None, initial_gripper=-1.0, missing_cameras="hold", proprio="hold", proprio_dim=8, recorder=None, seed=0)` | `checkpoint`: id de HF (`RLinf/RLinf-Wan-LIBERO-Spatial`) o directorio local con `model-00001.safetensors`, `Wan2.2_VAE.pth` y `dataset/`. Valida al construir: una sola vista, `native_size` 256, `native_chunk` múltiplo de 4 (`num_frames = 5 + native_chunk` tiene que ser 1 + múltiplo de 4 para el VAE de Wan2.2), `dtype` y `gpu_memory_fraction` en (0, 1]. |
+| `_load` | `require_wan()` (sin el extra: `ImportError` con el comando de instalación, WCLI-04); baja el checkpoint al caché de HF si hace falta; aplica `gpu_memory_fraction`; arma `WanVideoPipeline` (DiT y VAE en `device`/`dtype`) y lo guarda en una caché por `(checkpoint, device, dtype)` para que la fábrica de la suite no relea 10 GB por test (`release_pipelines()` la vacía); carga el `ClassifierSuccessDetector` resolviendo su ruta contra el checkpoint y en el mismo `device`. |
+| `_encode_context` | Contexto inicial (`initial_context`): 5 cuadros (el de la observación repetido; con más de 5, el primero como anclaje y los 4 últimos) y 5 acciones previas en cero con el gripper en `initial_gripper` (−1, abierto en LIBERO), como el `reset` de RLinf. No pasa por el VAE: el pipeline codifica los cuadros de condición en cada llamada. |
+| `_predict_window` | Llama al pipeline con `input_image` (anclaje), `input_image4` (los 4 últimos), `action` = las 5 previas seguidas de las `native_chunk` nuevas, `num_frames = 5 + native_chunk`, 256×256, `num_inference_steps`, `cfg_scale=1`, bajo `autocast` en `dtype`. **Una semilla por batch** (el pipeline saca un solo tensor de ruido), tomada de `self._rng`. Devuelve solo los cuadros nuevos (descarta los 5 de condición que regenera el pipeline). |
+| `_advance_context` | `advance_context`: mantiene el anclaje (cuadro y acción 0) y desplaza los 4 últimos cuadros y acciones, como `generate` y `_window_actions` de RLinf. Con una ventana cortada entran solo los válidos. |
+| `smoke_start()` | El primer cuadro del primer `dataset/traj*.npy` (sin `_kir`) del checkpoint, con su tarea como instrucción; las cámaras que el modelo no predice en gris y el `proprio` en cero (`proprio_dim`). Los `traj*.npy` son arrays de objetos y se leen con `allow_pickle=True`, como en RLinf. |
 
-**Pendiente de verificar al implementarlo:** largo de la ventana, normalización de
-acciones, convención del gripper, uso de la instrucción y orientación de los cuadros
-(ver "A verificar" en el diseño). Cada uno queda fijado con un test LIBWM o WMAP, no por
-suposición.
+`torch`, `PIL` y el fork de DiffSynth se importan dentro de los métodos (ARCH-WM-03):
+`import vla_wm.wan` funciona sin el extra y LIBWM-03 valida la config sin pesos.
+
+**Desvíos del borrador (fase 6b):**
+
+- `context_frames` no es parámetro: el pipeline codifica exactamente 1 + 4 cuadros de
+  condición en 2 latentes (`CONTEXT_FRAMES = 5`).
+- `device`, `dtype` y `gpu_memory_fraction` son claves del bloque `world_model:` (las del
+  modelo con pesos), no globales del YAML.
+- `--start PATH` de la CLI no se implementó: `smoke_start()` ya toma un inicio del
+  checkpoint.
+- `run_smoke` manda chunks de `native_chunk` acciones (antes, de una acción): con Wan, un
+  chunk de una acción costaría una ventana de 8 cuadros por acción.
+
+**Lo que fija WMAP (fase 7):** `rotate_180: false` (los `traj*.npy` se ven derechos, como
+nuestras canónicas; WMAP-02 lo confirma), y `max_batch` y `gpu_memory_fraction` (PERF).
 
 ---
 
@@ -594,7 +619,7 @@ sequenceDiagram
                 V->>V: cortar la secuencia
             end
         end
-        V->>M: _advance_context(cuadros válidos)
+        V->>M: _advance_context(cuadros y acciones válidos)
     end
     V->>O: to_images(último cuadro)
     O-->>V: Observation canónica

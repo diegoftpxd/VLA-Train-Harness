@@ -28,6 +28,7 @@ la misma.
 | `pi0_libero_eval.sbatch` | 1 | sí | Tasa de éxito de π0 en LIBERO: N `vla-env` LIBERO + Core + `scripts/eval_success.py`, por sockets `ipc://` del job (`TASKS` obligatoria, `CHECKPOINT` opcional) |
 | `pi0_libero_video.sbatch` | 1 | sí | Prueba de integración con videos: π0 ya ajustado de LeRobot por Core contra LIBERO, un MP4 por episodio (vía `pi0_libero_eval.sbatch` con `RECORD_DIR`), y verificación de los videos contra la tasa de éxito |
 | `libero_env_check.sbatch` | 1 | sí (render EGL) | Chequeo del ambiente LIBERO (`vla-env`, venv `.venv-env`): smoke, suites ENV/SRVE contra el simulador real y comparación MAP con el dataset convertido |
+| `wm_libero_check.sbatch` | 1 | sí | Chequeo del world model Wan para LIBERO (`vla-wm`, venv `.venv-wm`): smoke con videos y tests heavy LIBWM-04…06 (WM y WSRV contra el modelo real) |
 | `train_openvla_bc.sbatch` | 1 | sí | Core + Learner en el mismo nodo (OpenVLA BC) |
 | `core.sbatch` + `learner.sbatch` | 2 | sí (Learner) | Core en CPU y Learner en GPU, en nodos separados |
 
@@ -213,6 +214,40 @@ TASKS="put the bowl on the plate" EPISODES=5 sbatch slurm/pi0_libero_video.sbatc
 Videos en `slurm/logs/pi0-libero-video-<JOBID>/libero-<i>/<NNNN>_<tarea>_seed<S>_{success,fail}.mp4`.
 Necesita el login de HF del tokenizer de PaliGemma (ver arriba). `RECORD_DIR` también
 sirve directo con `pi0_libero_eval.sbatch` y cualquier checkpoint.
+
+### Chequeo del world model Wan para LIBERO (GPU)
+
+Sirve el world model de WoVR/RLinf (Wan2.2 con acciones, `type: wan_libero`) y lo prueba
+con pesos reales: `vla-wm --smoke` con `--record` (un MP4 por secuencia imaginada, en
+`slurm/logs/wm-libero-check-<JOBID>/`) y los tests heavy de `test_wm_wan.py` (LIBWM-04 y 06)
+y `test_wm_from_config.py` (LIBWM-05: suites WM y WSRV contra el modelo de la config).
+
+```bash
+sbatch slurm/wm_libero_check.sbatch                                      # libero_spatial
+CONFIG=configs/wm/wan_libero_goal.yaml SKIP_SYNC=1 sbatch slurm/wm_libero_check.sbatch
+```
+
+Usa su propio venv, `.venv-wm`: el extra `wan` (el fork de DiffSynth de RLinf fijado por
+commit) pide un `transformers` que choca con los de `openvla` y `pi0`.
+
+> **Primera instalación de `.venv-wm`: en el nodo de login.** Resolver e instalar tarda
+> ~20 min sobre NFS. Una vez, desde la raíz del repo:
+>
+> ```bash
+> UV_PROJECT_ENVIRONMENT=.venv-wm uv sync --package vla-wm --extra wan
+> ```
+>
+> Trae también `pytest` y `vla-core` (grupo `dev` de `vla_wm`), que usan los tests heavy.
+
+> **Descargar el checkpoint antes.** Son ~14 GB por suite y la QOS `debug` corta a la
+> hora. Se bajan al caché del repo (`.hf_cache`) desde un nodo de cómputo sin GPU:
+>
+> ```bash
+> srun --partition=ialab-low-unlimit --qos=debug --mem=8G --time=01:00:00 \
+>      --comment="descarga del checkpoint Wan" bash -lc 'HF_HOME=$PWD/.hf_cache \
+>      UV_PROJECT_ENVIRONMENT=.venv-wm uv run --no-sync python -c "from huggingface_hub \
+>      import snapshot_download; snapshot_download(\"RLinf/RLinf-Wan-LIBERO-Spatial\")"'
+> ```
 
 ## Logs y artefactos
 

@@ -82,6 +82,18 @@ def test_vwm03_el_contexto_se_encadena_entre_chunks() -> None:
     assert [_rojo(p) for p in pasos] == [3, 6]
 
 
+def test_vwm03_el_contexto_recibe_las_acciones_validas() -> None:
+    # Wan condiciona con las acciones previas: el contexto avanza con las acciones
+    # de los cuadros válidos, sin las de relleno.
+    model = FakeVideoWorldModel(native_chunk=4)
+    _rollout(model, [_chunk(*[float(k) for k in range(1, 11)])])
+    assert [a[:, 0].tolist() for a in model.advanced] == [
+        [1.0, 2.0, 3.0, 4.0],
+        [5.0, 6.0, 7.0, 8.0],
+        [9.0, 10.0],
+    ]
+
+
 def test_vwm04_corte_a_mitad_de_chunk() -> None:
     model = FakeVideoWorldModel(native_chunk=4, success=ScriptedSuccessDetector(red=6))
     (pasos,) = _rollout(model, [_chunk(*[1.0] * 10), _chunk(*[1.0] * 10)])

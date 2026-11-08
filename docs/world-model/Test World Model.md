@@ -145,7 +145,7 @@ contra cada adaptador.
 |---|---|
 | VWM-01 | **Ventanas:** un chunk de 10 acciones hace 3 llamadas a `_predict_window` (4 + 4 + 2 rellenadas a 4). La observación del paso corresponde a la acción 10, no a la 12: los cuadros de relleno se descartan |
 | VWM-02 | **Relleno:** la ventana incompleta repite la última acción (se verifica el array que recibe `_predict_window`) |
-| VWM-03 | **Contexto encadenado:** el cuadro predicho después de dos chunks es el que sale de acumular las 2 × N acciones, no solo las del segundo chunk |
+| VWM-03 | **Contexto encadenado:** el cuadro predicho después de dos chunks es el que sale de acumular las 2 × N acciones, no solo las del segundo chunk. `_advance_context` recibe las acciones de los cuadros válidos, sin las de relleno |
 | VWM-04 | **Corte a mitad de chunk:** con `ScriptedSuccessDetector(n=6)` y chunks de 10, la secuencia termina en el primer paso; la observación es la del cuadro 6 e `info["wm_steps"] == 6` |
 | VWM-05 | **Corte a mitad de ventana:** con `n=6` y `native_chunk=4`, no se predice la tercera ventana del chunk |
 | VWM-06 | **`max_steps` a mitad de chunk:** con `max_steps=7` y chunks de 5, el segundo paso es truncado en la acción 7 |
@@ -173,7 +173,7 @@ Todo en numpy, sin GPU.
 | OBS-03 | Una cámara de entrada que falta en la observación es `ValueError` con su nombre |
 | OBS-04 | `to_observation` arma la `Observation` con las cámaras de `output_cameras` y la `instruction` del inicio |
 | SUC-01 | `NullSuccessDetector` siempre da 0 |
-| SUC-02 | `ClassifierSuccessDetector` devuelve `[B]` en `[0, 1]` para un batch de cuadros. Se prueba con un clasificador de pesos aleatorios en CPU, sin los pesos de WoVR (llega en la fase 6, con `torch`) |
+| SUC-02 | `ClassifierSuccessDetector` devuelve `[B]` en `[0, 1]` para un batch de cuadros. Se prueba con un clasificador de pesos aleatorios en CPU (`from_module`), sin los pesos de WoVR ni el fork: también verifica la entrada (primera vista, CHW `float32` en `[-1, 1]`) y el procesamiento por lotes |
 | SUC-03 | El umbral es inclusivo: `probability == threshold` cuenta como éxito |
 
 ### Videos (WVID) — `RolloutRecorder`
@@ -278,6 +278,13 @@ en el Environment.
 | LIBWM-04 | Con pesos: carga el checkpoint, `spec` correcto y una ventana real con la forma `[B, native_chunk, 256, 256, 3]` `uint8` | `heavy` |
 | LIBWM-05 | Con pesos: WM-01 a WM-13 completas y WSRV (vía `test_wm_from_config.py`) | `heavy` |
 | LIBWM-06 | Con pesos: el pico de memoria de GPU de un `rollout` con `max_batch` queda bajo `gpu_memory_fraction` × memoria total; se registra el valor | `heavy` |
+| LIBWM-07 | El contexto como `WanBackend` de RLinf: inicio con el cuadro repetido y acciones previas en cero con gripper −1; el avance mantiene el anclaje y desplaza los 4 últimos cuadros y acciones (también con una ventana cortada); las acciones de la ventana anteponen las 5 previas | `fast` |
+| LIBWM-08 | Con un pipeline falso (misma firma que `WanVideoPipeline`): los argumentos de cada llamada son los de RLinf (`input_image`, `input_image4`, `action` de `[B, 13, 7]`, `num_frames`, una semilla por batch), solo salen los cuadros nuevos y el adaptador pasa WM-01…13 | `fast` |
+
+**Valores fijados en la fase 6b** (de 6a): ventana de 8, acciones de 7 dimensiones sin
+normalizar, gripper de LIBERO (−1/1) tal cual y sin rotar (`rotate_180: false`: los
+`traj*.npy` del checkpoint se ven derechos, como las canónicas). LIBWM-01 usa una muestra
+fija de 50 acciones reales de `data/pi0_libero` (`vla_wm/tests/data/libero_spatial_actions.json`).
 
 **Nota sobre lo que no se sabe todavía.** LIBWM-01 y LIBWM-02 se escriben con los valores
 que se fijen al implementar el adaptador: largo de ventana, normalización, gripper y

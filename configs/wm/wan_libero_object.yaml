@@ -1,0 +1,40 @@
+# Proceso WorldModel con el modelo de WoVR/RLinf (Wan2.2) para libero_object.
+# Ver docs/world-model/World Model Design.md ("Respuestas del reconocimiento") y
+# World Model Architecture.md (WanLiberoWorldModel).
+#
+# Necesita el extra `wan` y corre en su PROPIO venv (choca con openvla/pi0 por
+# transformers):
+#     UV_PROJECT_ENVIRONMENT=.venv-wm uv sync --package vla-wm --extra wan
+#     UV_PROJECT_ENVIRONMENT=.venv-wm uv run --no-sync \
+#         vla-wm --config configs/wm/wan_libero_object.yaml --smoke 1 --record out/wm_object
+# Todo junto, con los tests heavy: sbatch slurm/wm_libero_check.sbatch
+#
+# Los pesos (~14 GB) se bajan de Hugging Face al caché (HF_HOME) la primera vez.
+# Provisorios hasta la fase 7 (WMAP/PERF): rotate_180, max_batch y
+# gpu_memory_fraction.
+server: { address: "tcp://127.0.0.1:5701" }
+world_model:
+  type: wan_libero
+  checkpoint: RLinf/RLinf-Wan-LIBERO-Object
+  device: cuda
+  dtype: bfloat16                 # corre en TITAN RTX (Turing) sin errores (job 37586)
+  gpu_memory_fraction: null       # se fija con PERF-03 (fase 7)
+  native_chunk: 8                 # cuadros nuevos por llamada (chunk de RLinf)
+  num_inference_steps: 5
+  max_steps: 280                   # el mismo límite que vla-env para libero_object
+  max_batch: 2                    # pico de 13,5 GiB con batch 1; PERF-01 lo fija
+  initial_gripper: -1.0           # acciones previas del inicio: cero, gripper abierto
+  missing_cameras: hold           # la de muñeca se repite
+  proprio: hold
+  proprio_dim: 8                  # el proprio de LIBERO (solo para el inicio de --smoke)
+  action: { env_action_dim: 7, mode: identity, gripper: identity }
+  observation:
+    cameras: { observation.images.base_0_rgb: agentview }
+    native_size: 256
+    canonical_size: 256           # igual que configs/env/libero.yaml
+    # Los traj*.npy del checkpoint se ven derechos, como nuestras canónicas (que
+    # vla-env ya rota 180° desde el simulador). WMAP-02 lo confirma.
+    rotate_180: false
+    all_cameras: [observation.images.base_0_rgb, observation.images.left_wrist_0_rgb]
+  success: { type: classifier, weights: resnet_rm.pth, threshold: 0.5 }
+  smoke_action: [0, 0, 0, 0, 0, 0, -1] # no-op de LIBERO (gripper abierto)

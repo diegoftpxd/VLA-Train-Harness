@@ -134,3 +134,56 @@ def test_suc03_umbral_inclusivo() -> None:
     detector = ScriptedSuccessDetector(red=5, threshold=1.0)
     assert float(detector.probability(cuadros, ["x"])[0]) == 1.0
     assert detector.is_success(cuadros, ["x"]).all()
+
+
+def test_suc02_clasificador_con_pesos_aleatorios_en_cpu() -> None:
+    import torch
+    from torch import nn
+
+    from vla_wm.success import ClassifierSuccessDetector
+
+    class Clasificador(nn.Module):
+        """Una ResNet mínima con la interfaz de ``ResnetRewModel`` (``predict_rew``)."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            torch.manual_seed(0)
+            self.net = nn.Sequential(
+                nn.Conv2d(3, 4, 3, stride=2),
+                nn.ReLU(),
+                nn.AdaptiveAvgPool2d(1),
+                nn.Flatten(),
+                nn.Linear(4, 1),
+                nn.Sigmoid(),
+            )
+            self.vistos: list[torch.Tensor] = []
+
+        def predict_rew(self, obs: torch.Tensor) -> torch.Tensor:
+            self.vistos.append(obs)
+            return self.net(obs)
+
+    modulo = Clasificador()
+    detector = ClassifierSuccessDetector.from_module(modulo, threshold=0.5, device="cpu")
+    detector.batch_size = 4  # 10 cuadros: tres lotes
+    rng = np.random.default_rng(0)
+    cuadros = rng.integers(0, 256, size=(10, 2, 16, 16, 3), dtype=np.uint8)
+    cuadros[:, 1] = 0  # la segunda vista no se mira
+    probabilidad = detector.probability(cuadros, ["tarea"] * 10)
+    assert probabilidad.shape == (10,) and probabilidad.dtype == np.float32
+    assert float(probabilidad.min()) >= 0.0 and float(probabilidad.max()) <= 1.0
+    assert [len(x) for x in modulo.vistos] == [4, 4, 2]
+    # Entrada como en RLinf: la primera vista, CHW float32 en [-1, 1].
+    primero = modulo.vistos[0]
+    assert primero.shape == (4, 3, 16, 16) and primero.dtype == torch.float32
+    esperado = cuadros[:4, 0].transpose(0, 3, 1, 2).astype(np.float32) / 255.0 * 2.0 - 1.0
+    np.testing.assert_allclose(primero.numpy(), esperado, atol=1e-6)
+    np.testing.assert_array_equal(detector.is_success(cuadros, ["tarea"] * 10), probabilidad >= 0.5)
+
+
+def test_suc02_clasificador_valida_al_construir() -> None:
+    from vla_wm.success import ClassifierSuccessDetector
+
+    with pytest.raises(ValueError, match="task_suite"):
+        ClassifierSuccessDetector("resnet_rm.pth", task_embedding=True)
+    detector = ClassifierSuccessDetector("resnet_rm.pth")
+    assert not detector.loaded and detector.device is None  # sigue al modelo al cargar

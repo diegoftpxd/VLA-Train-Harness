@@ -353,11 +353,11 @@ DiffSynth-Studio (`RLinf/diffsynth-studio`, commit `2a2e05f`) y en
 | Acciones | 7 dimensiones, **sin normalización** en el código (el DiT tiene `Linear(7, …)`) | `ActionAdapter(mode="identity")`, salvo que WMAP muestre otra cosa |
 | Gripper | En el `reset`, las acciones previas van en cero con el gripper en −1 (abierto en LIBERO) | `gripper: identity`; el contexto inicial usa −1 |
 | Instrucción | **No** condiciona al modelo de video (no carga el codificador de texto); solo la usa `TaskEmbedResnetRewModel` | El modelo ignora `instruction`; el clasificador por tarea es opcional |
-| Orientación | El código no rota ni voltea; los cuadros de inicio salen de `dataset/traj*.npy` (arrays de objetos con dicts por cuadro; `image` en HWC `uint8`, leídos con `allow_pickle`) | Sigue abierto: si coinciden con nuestras canónicas o con las del simulador lo decide WMAP-02 |
+| Orientación | El código no rota ni voltea; los cuadros de inicio salen de `dataset/traj*.npy` (arrays de objetos con dicts por cuadro; `image` en HWC `uint8`, leídos con `allow_pickle`) | **Fase 6b:** los cuadros de los `traj*.npy` se ven derechos (robot arriba, mesa abajo), como nuestras canónicas (que `vla-env` ya rota 180° desde el simulador): `rotate_180: false`. WMAP-02 lo confirma |
 | Clasificador | `ResnetRewModel`: imagen 256×256 en `[-1, 1]`, `float32`; la salida se **redondea** a 0/1. El ambiente de RLinf marca éxito si el máximo del chunk es ≥ 0,9 | `ClassifierSuccessDetector` binario; `threshold` 0,5 o 0,9 dan lo mismo |
 | Precisión | El pipeline corre en bf16 con `autocast`; el clasificador en `float32`. flash-attn es **opcional** (si falta, usa `scaled_dot_product_attention`) | En Turing (TITAN RTX), sin bf16 nativo, hay que probar bf16 y, si falla, fp16 |
 | Dependencias | El fork de DiffSynth (sin versión publicada) más `modelscope`, `timm`, `einops`, `transformers`, `accelerate`, `peft`, `safetensors`, etc. RLinf fija torch 2.11; con torch 2.6 funciona (job 37586) | **Decidido:** el fork como dependencia git fijada al commit `2a2e05f` en el extra `wan` de `vla_wm`, con sus dependencias listadas; conflicto con `openvla`/`pi0`; venv propio `.venv-wm` |
-| Latencia | Sin medir: la primera prueba en GPU se canceló antes de terminar de cargar | Pendiente (smoke y PERF) |
+| Latencia | En una TITAN RTX, bf16, batch 1 (job 37586): carga de 139 s, ~5 s por ventana de 8 cuadros (~0,63 s por cuadro) y pico de 13,5 GiB | `max_batch: 2` provisorio; `timeouts.world_model_s` y `max_batch` se fijan con PERF (fase 7) |
 
 ---
 
@@ -424,28 +424,33 @@ siguiente) necesita poder seguir un rollout desde donde quedó. Las opciones est
 ```bash
 uv run vla-wm --config configs/wm/reach.yaml --address tcp://127.0.0.1:5701   # servir
 uv run vla-wm --config configs/wm/reach.yaml --smoke 3 --record out/wm        # probar sin Core
-UV_PROJECT_ENVIRONMENT=.venv-wm uv run --extra wan \
+UV_PROJECT_ENVIRONMENT=.venv-wm uv run --no-sync \
     vla-wm --config configs/wm/wan_libero_spatial.yaml --address ipc:///tmp/vla-wm.ipc
 ```
 
 ```yaml
-# configs/wm/wan_libero_spatial.yaml
+# configs/wm/wan_libero_spatial.yaml (resumen; el archivo comenta cada valor)
 server: { address: "tcp://127.0.0.1:5701" }
-seed: 0
-device: cuda
-gpu_memory_fraction: 0.6          # comparte GPU con el Reward Model (Architecture.md)
 world_model:
   type: wan_libero
   checkpoint: RLinf/RLinf-Wan-LIBERO-Spatial
-  cameras:                        # nombre canónico -> vista del modelo
-    observation.images.base_0_rgb: agentview
+  device: cuda
+  dtype: bfloat16
+  gpu_memory_fraction: null       # PERF-03 (fase 7); comparte GPU con el Reward Model
+  native_chunk: 8                 # 6a: 8 cuadros nuevos por llamada
+  num_inference_steps: 5
+  max_steps: 280                  # el mismo límite que vla-env para libero_spatial
+  max_batch: 2                    # PERF-01 (fase 7)
+  initial_gripper: -1.0           # 6a: acciones previas del inicio con el gripper abierto
   missing_cameras: hold           # la de muñeca se repite
   proprio: hold
-  image_size: 256                 # canónica, igual que configs/env/libero.yaml
-  max_steps: 520
-  max_batch: 8
-  num_inference_steps: 5
-  action: { stats: <a verificar>, gripper: libero }
+  action: { env_action_dim: 7, mode: identity, gripper: identity }   # 6a: sin normalizar
+  observation:
+    cameras: { observation.images.base_0_rgb: agentview }
+    native_size: 256
+    canonical_size: 256           # igual que configs/env/libero.yaml
+    rotate_180: false             # WMAP-02 lo confirma
+    all_cameras: [observation.images.base_0_rgb, observation.images.left_wrist_0_rgb]
   success: { type: classifier, weights: resnet_rm.pth, threshold: 0.5 }
   record: { dir: out/wm_videos, fps: 20 }   # opcional
 ```

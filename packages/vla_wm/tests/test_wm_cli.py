@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -51,9 +52,20 @@ def test_wcli03_config_invalida_da_mensaje_claro(tmp_path: Path) -> None:
         yaml.write_text(f"world_model: {bloque}\n", encoding="utf-8")
         main(["--config", str(yaml), "--smoke", "1"])
 
-    with pytest.raises(ValueError, match="Disponibles: fake_video, reach"):
+    with pytest.raises(ValueError, match="Disponibles: fake_video, reach, wan_libero"):
         correr("{ type: marte }")
     with pytest.raises(ValueError, match="falta `type`"):
         correr("{ max_steps: 3 }")
     with pytest.raises(ValueError, match=r"claves desconocidas.*\['velocidad'\]"):
         correr("{ type: reach, velocidad: 3 }")
+
+
+def test_wcli04_wan_sin_el_extra_da_el_comando_de_instalacion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Sin el fork de DiffSynth (como en el venv del workspace). Se fuerza con
+    # sys.modules para que el test dé lo mismo en .venv-wm, donde sí está.
+    monkeypatch.setitem(sys.modules, "diffsynth", None)
+    config = CONFIG.parent / "wan_libero_spatial.yaml"
+    with pytest.raises(ImportError, match=r"uv sync --package vla-wm --extra wan"):
+        main(["--config", str(config), "--smoke", "1"])

@@ -10,7 +10,8 @@ acción:
 - el contexto guarda el último rojo;
 - con ``noise > 0``, el canal **verde** es aleatorio (de ``self._rng``), para
   probar las semillas;
-- registra cada llamada a ``_predict_window``: tamaño de batch y acciones.
+- registra cada llamada a ``_predict_window`` (tamaño de batch y acciones) y
+  las acciones que recibe ``_advance_context``.
 
 También es el ``type: fake_video`` de la factory, para probar la CLI y los
 videos sin pesos (``configs/wm/fake_video.yaml``).
@@ -66,6 +67,7 @@ class FakeVideoWorldModel(VideoWorldModel):
         self.loads = 0
         self.batch_sizes: list[int] = []  # B de cada llamada a _predict_window
         self.windows: list[Array] = []  # acciones recibidas en cada llamada
+        self.advanced: list[Array] = []  # acciones de cada llamada a _advance_context
         super().__init__(
             action_adapter=action_adapter or ActionAdapter(2),
             codec=codec
@@ -105,5 +107,8 @@ class FakeVideoWorldModel(VideoWorldModel):
                 cuadros[b, ..., 1] = verdes.astype(np.uint8)[:, None, None, None]
         return cuadros
 
-    def _advance_context(self, context: VideoContext, frames: Array) -> VideoContext:
+    def _advance_context(
+        self, context: VideoContext, frames: Array, actions: Array
+    ) -> VideoContext:
+        self.advanced.append(np.array(actions, copy=True))
         return VideoContext(arrays={"red": np.array([frames[-1, 0, 0, 0, 0]], dtype=np.float32)})

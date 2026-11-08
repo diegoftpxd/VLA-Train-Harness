@@ -7,8 +7,9 @@ Definido en ``docs/world-model/World Model Architecture.md``. Dos modos:
 - **``--smoke N``**: prueba el modelo sin Core ni Learner. Toma un inicio del
   propio modelo (``smoke_start()``), hace ``encode`` y un ``rollout`` de N
   secuencias con la acción de prueba (``world_model.smoke_action``, o ceros)
-  hasta ``max_steps``, verifica lo mínimo del contrato (formas, imágenes
-  canónicas, ``reward=None``) e informa los tiempos.
+  hasta ``max_steps``, en chunks de ``native_chunk`` acciones, verifica lo
+  mínimo del contrato (formas, imágenes canónicas, ``reward=None``) e informa
+  los tiempos.
 
 En los dos modos, ``--record DIR`` graba un MP4 por secuencia imaginada (pisa
 ``world_model.record.dir``; solo modelos de video, ver ``vla_wm/video.py``).
@@ -112,14 +113,20 @@ def _verificar(pasos: list[list[StepResult]], model: WorldModel) -> None:
 
 def run_smoke(model: WorldModel, sequences: int, action: list[float] | None = None) -> SmokeReport:
     """``encode`` de ``model.smoke_start()`` y ``rollout`` de ``sequences`` secuencias
-    de ``max_steps`` chunks de una acción (la de prueba)."""
+    de la acción de prueba hasta ``max_steps``, en chunks de ``native_chunk``
+    acciones (así un modelo de video no rellena cada ventana: con Wan, un chunk de
+    una acción costaría una ventana de 8 cuadros por acción)."""
     if not isinstance(model, SmokeTestable):
         raise ValueError(f"{type(model).__name__} no implementa smoke_start(); no admite --smoke")
     spec = model.spec
     valores = np.asarray(
         action if action is not None else np.zeros(spec.action_dim), dtype=np.float32
     )
-    secuencia = [[Action(values=valores)] for _ in range(spec.max_steps)]
+    ancho = max(1, spec.native_chunk)
+    secuencia = [
+        [Action(values=valores) for _ in range(min(ancho, spec.max_steps - inicio))]
+        for inicio in range(0, spec.max_steps, ancho)
+    ]
 
     inicio = time.perf_counter()
     latent = model.encode(model.smoke_start())
