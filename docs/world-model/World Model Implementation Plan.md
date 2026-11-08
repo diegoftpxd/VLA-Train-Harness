@@ -47,7 +47,7 @@ commit.
 | 3 | Core con WorldModel por config, contra procesos `vla-wm` | `vla_core`, configs | `fast` + `distributed` | local | ✅ `distributed` en job 37422 |
 | 4 | Learner → Core → `vla-wm`, de punta a punta | tests, configs | `slow` | local | ✅ `c98a126`; jobs 37429/37431 |
 | 5 | Base de video: `VideoWorldModel` y sus piezas | `vla_wm` | `fast` | local | ✅ |
-| 6 | Adaptador Wan para LIBERO | `vla_wm` (extra `wan`), configs, slurm | `fast` + `heavy` | local + cluster | 🟡 6a hecha; prueba en GPU preparada, sin correr |
+| 6 | Adaptador Wan para LIBERO | `vla_wm` (extra `wan`), configs, slurm | `fast` + `heavy` | local + cluster | 🟡 6a y 6b local (`cbf5a46`, `fast` en job 37624); falta `wm_libero_check.sbatch` (job 37632) |
 | 7 | Fidelidad contra LIBERO y tiempos | `scripts`, slurm, docs | sbatch | cluster | pendiente |
 
 Las fases 1 a 5 se cierran por completo en la máquina de desarrollo (CPU, sin pesos). Las
@@ -385,7 +385,7 @@ antes de `uv add`.**
 
    (resolver el lock tarda ~17 min y la instalación ~20 min sobre NFS; se hace en el nodo
    de login).
-2. Seguir con 6b: `WanLiberoWorldModel` con los valores de 6a (`VideoContext` con cuadros y
+2. ✅ (local, `cbf5a46`) Seguir con 6b: `WanLiberoWorldModel` con los valores de 6a (`VideoContext` con cuadros y
    acciones previas), `ClassifierSuccessDetector`, configs, LIBWM y
    `slurm/wm_libero_check.sbatch`. Para el sbatch: pedir 4 CPUs y 48 GB de RAM (con 2 CPUs y
    24 GB el job anterior quedaba justo) y considerar el costo de 5 s por chunk al fijar
@@ -415,25 +415,25 @@ antes de `uv add`.**
    dependencias y el extra `video`; conflictos con `openvla` y `pi0` en `[tool.uv]`. Sin
    extra en la raíz: `.venv-wm` se sincroniza con `uv sync --package vla-wm --extra wan`
    (ver "Estado de la fase 6").
-2. **`vla_wm/wan.py`**: `WanLiberoWorldModel` (los ganchos de `VideoWorldModel` y
+2. ✅ **`vla_wm/wan.py`**: `WanLiberoWorldModel` (los ganchos de `VideoWorldModel` y
    `smoke_start()` desde `dataset/traj*.npy`), con caché de pesos por `checkpoint` para la
    fábrica de la suite.
-3. **`vla_wm/success.py`**: `ClassifierSuccessDetector`, con `torch` perezoso.
-4. **`factory.py`**:
+3. ✅ **`vla_wm/success.py`**: `ClassifierSuccessDetector`, con `torch` perezoso.
+4. ✅ **`factory.py`**:
    - `wan_libero` en `WORLD_MODEL_TYPES`;
    - error con el comando de instalación si falta el extra;
    - `device` y `gpu_memory_fraction`.
-5. **Configs**: `configs/wm/wan_libero_{spatial,object,goal}.yaml`, con los valores de 6a.
-6. **`vla_wm/tests/test_wm_from_config.py`** (`heavy`): WM y WSRV contra el modelo que arma
+5. ✅ **Configs**: `configs/wm/wan_libero_{spatial,object,goal}.yaml`, con los valores de 6a.
+6. ✅ **`vla_wm/tests/test_wm_from_config.py`** (`heavy`): WM y WSRV contra el modelo que arma
    `VLA_WM_CONFIG`.
-7. **`slurm/wm_libero_check.sbatch`**:
+7. ✅ **`slurm/wm_libero_check.sbatch`**:
    1. sincroniza `.venv-wm`;
    2. baja el checkpoint al caché de HF;
    3. corre `vla-wm --smoke` con `--record`;
    4. corre `pytest -m heavy` de LIBWM-04…06 y `test_wm_from_config.py`.
 
    Pide la GPU por tipo (A40), como los sbatch de π0.
-8. **`slurm/README.md`**: cómo instalar `.venv-wm`. Si el nodo de cómputo no puede
+8. ✅ **`slurm/README.md`**: cómo instalar `.venv-wm`. Si el nodo de cómputo no puede
    compilar alguna dependencia, la primera vez se instala en el nodo de login, como pasó
    con `.venv-env`. También cómo correr el chequeo.
 
