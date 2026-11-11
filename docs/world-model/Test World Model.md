@@ -293,8 +293,9 @@ otro, se corrige la config y el test en el mismo commit. No se ajusta el umbral 
 
 ### Fidelidad contra el simulador (WMAP) — cluster
 
-`scripts/check_wm_vs_env.py`, lanzado por `slurm/wm_libero_check.sbatch` con un
-`vla-env` LIBERO y un `vla-wm` Wan de la misma suite. Es el análogo de MAP: un modelo que
+`scripts/check_wm_vs_env.py`, lanzado por `slurm/wm_libero_fidelity.sbatch` con un
+`vla-env` LIBERO limitado a una suite, un `vla-wm` Wan de la misma suite y un Core
+conectado a los dos (`configs/core/wm_libero.yaml`). Es el análogo de MAP: un modelo que
 no se parece al simulador no rompe ningún test de contrato, pero deja al Learner
 entrenando sobre fantasía.
 
@@ -305,6 +306,40 @@ entrenando sobre fantasía.
 - Para cada uno se hace `reset` en `vla-env` con su tarea y semilla, y se reproducen sus
   acciones en chunks de 50 en el ambiente y en el WorldModel, desde la misma observación.
 - Se comparan las imágenes de la cámara de terceros en el espacio canónico.
+
+**Cómo lo hace el script** (decisiones de la fase 7):
+
+- Todo va por Core, como lo usará el Learner: `reset` y `step` en el ambiente,
+  `simulate` en el WM desde la observación del `reset`. Los `spec` (WMAP-01 y la lista
+  de tareas de la suite) se piden directo a `vla-env` y `vla-wm`, porque Core no los
+  expone.
+- Una demo se rearma uniendo las ventanas consecutivas de un mismo `source_episode` del
+  dataset `local` (la cola de menos de 50 acciones ya se descartó al convertirlo).
+- La semilla del `reset` elige un estado inicial del benchmark, no el de la demo. El
+  ambiente y el WM parten del mismo cuadro y reciben las mismas acciones, que es lo que
+  se compara, pero la demo no tiene por qué resolver la tarea. Por eso **WMAP-05 se mide
+  sobre los episodios que el ambiente marca con éxito**: si no hay ninguno, el criterio
+  no se puede medir y se informa como falla, no como aprobado.
+- Cada lado corta donde termina su episodio; se comparan los chunks que tienen los dos.
+- **WMAP-04:** desde el mismo `reset`, un `simulate` con las acciones propias y las de
+  otra demo, y otro `simulate` con las propias: son dos semillas, porque
+  `VideoWorldModel` re-siembra en cada `rollout`. Se comparan los 2 primeros chunks
+  (`--effect-chunks`) de 5 demos (`--effect-episodes`).
+- **WMAP-06:** `max_steps` acciones neutras desde 10 inicios (`--neutral-episodes`), con
+  las tareas de la suite en ronda.
+- **WMAP-07:** el PSNR medio por chunk del WM y de la línea base; el horizonte
+  confiable es cuántos chunks seguidos, desde el primero, el WM le gana en media a la
+  línea base. Las imágenes idénticas (PSNR infinito) cuentan como 100 dB en la media.
+- Por el presupuesto de la QOS `debug` (una hora), los criterios van en grupos que se
+  corren en jobs separados (`CHECKS` del sbatch): `replay` (WMAP-01, 02, 03, 05 y 07),
+  `effect` (04), `neutral` (06) y `perf` (PERF). WMAP-01 corre en todos.
+
+**WMAP-T** (`vla_core/tests/test_wm_map_check.py`, `fast`) prueba el script sobre datos
+con resultado conocido: las métricas y los criterios con arrays y registros sintéticos;
+la orquestación por un `Core` en proceso, con un ambiente de juguete con la forma de
+LIBERO y world models de juguete con un defecto cada uno (el perfecto pasa todo; el
+congelado rompe WMAP-03 y 05, el rotado 02 y 03, el que ignora las acciones 04 y el que
+siempre da éxito 06); y el script entero por la red con `configs/core/wm_libero.yaml`.
 
 | ID | Qué verifica | Criterio |
 |---|---|---|
@@ -324,6 +359,17 @@ con su número de job y desde ahí quedan fijos: no se bajan para que una corrid
 
 Mediciones, no aserciones de calidad. Fijan los valores de configuración que el diseño
 deja abiertos.
+
+PERF-01, 03 y 04 los mide `scripts/perf_wm.py` **en el mismo proceso que carga el
+modelo** (en `.venv-wm`, antes de levantar `vla-wm`, con la GPU libre): arma el modelo
+con cada `max_batch` (los pesos se cargan una vez) y cronometra un `rollout` de
+`max_batch` secuencias de 4 ventanas tras una de calentamiento; el pico sale de
+`torch.cuda.max_memory_allocated`. Sugiere el `max_batch` con menos segundos por cuadro
+cuyo pico queda bajo el 90 % de la GPU; un OOM se informa y la medición sigue. Todavía
+no hay Reward Model real, así que PERF-03 mide solo `vla-wm`. PERF-02 va por Core, en
+`scripts/check_wm_vs_env.py` (grupo `perf`). **PERF-T**
+(`vla_wm/tests/test_wm_perf_script.py`, `fast`) prueba la medición y la elección con el
+modelo de video falso y una sonda de memoria falsa.
 
 | ID | Qué mide | Qué fija |
 |---|---|---|

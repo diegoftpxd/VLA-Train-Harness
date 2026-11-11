@@ -29,6 +29,7 @@ la misma.
 | `pi0_libero_video.sbatch` | 1 | sí | Prueba de integración con videos: π0 ya ajustado de LeRobot por Core contra LIBERO, un MP4 por episodio (vía `pi0_libero_eval.sbatch` con `RECORD_DIR`), y verificación de los videos contra la tasa de éxito |
 | `libero_env_check.sbatch` | 1 | sí (render EGL) | Chequeo del ambiente LIBERO (`vla-env`, venv `.venv-env`): smoke, suites ENV/SRVE contra el simulador real y comparación MAP con el dataset convertido |
 | `wm_libero_check.sbatch` | 1 | sí | Chequeo del world model Wan para LIBERO (`vla-wm`, venv `.venv-wm`): smoke con videos y tests heavy LIBWM-04…06 (WM y WSRV contra el modelo real) |
+| `wm_libero_fidelity.sbatch` | 1 | sí | Fidelidad del world model contra LIBERO (WMAP) y sus tiempos (PERF): `vla-env` + `vla-wm` + Core por `ipc://` y `scripts/check_wm_vs_env.py` (`SUITE`, `CHECKS`) |
 | `train_openvla_bc.sbatch` | 1 | sí | Core + Learner en el mismo nodo (OpenVLA BC) |
 | `core.sbatch` + `learner.sbatch` | 2 | sí (Learner) | Core en CPU y Learner en GPU, en nodos separados |
 
@@ -214,6 +215,26 @@ TASKS="put the bowl on the plate" EPISODES=5 sbatch slurm/pi0_libero_video.sbatc
 Videos en `slurm/logs/pi0-libero-video-<JOBID>/libero-<i>/<NNNN>_<tarea>_seed<S>_{success,fail}.mp4`.
 Necesita el login de HF del tokenizer de PaliGemma (ver arriba). `RECORD_DIR` también
 sirve directo con `pi0_libero_eval.sbatch` y cualquier checkpoint.
+
+### Fidelidad del world model contra LIBERO (GPU)
+
+Compara lo que imagina el world model con lo que hace LIBERO (suite WMAP de
+`docs/world-model/Test World Model.md`) y mide sus tiempos (PERF). Levanta un `vla-env`
+limitado a la suite (`.venv-env`), un `vla-wm` Wan (`.venv-wm`) y Core
+(`.venv-core`, `configs/core/wm_libero.yaml`) por sockets `ipc://` del job, y corre
+`scripts/check_wm_vs_env.py` por Core. Con `perf` en `CHECKS`, antes de levantar
+`vla-wm` corre `scripts/perf_wm.py` en proceso. Los grupos no entran todos en la hora
+de la QOS `debug`: un job por grupo.
+
+```bash
+SKIP_SYNC=1 CHECKS=replay sbatch slurm/wm_libero_fidelity.sbatch          # libero_spatial
+SKIP_SYNC=1 CHECKS=effect,neutral SUITE=libero_goal sbatch slurm/wm_libero_fidelity.sbatch
+SKIP_SYNC=1 CHECKS=perf sbatch --time=3:00:00 --qos=<otra> slurm/wm_libero_fidelity.sbatch
+```
+
+Resultados en `slurm/logs/wm-libero-fidelity-<JOBID>/{wmap.json,perf.json}`. Los tres
+venvs tienen que estar instalados (ver abajo y el chequeo de LIBERO); con `SKIP_SYNC=1`
+no se tocan.
 
 ### Chequeo del world model Wan para LIBERO (GPU)
 

@@ -1,0 +1,27 @@
+# Core conectado a un proceso Environment LIBERO (vla-env) y a un proceso
+# WorldModel Wan de la misma suite (vla-wm); Reward Model y Dataset fake. Es el
+# trío de la fase 7 del World Model (docs/world-model/World Model Implementation
+# Plan.md): scripts/check_wm_vs_env.py lo usa para comparar el WM con LIBERO.
+#
+# Tres terminales, cada proceso en su venv (el orden no importa: Core conecta al
+# primer uso; vla-wm tarda ~2,5 min en cargar los pesos):
+#   UV_PROJECT_ENVIRONMENT=.venv-env uv run --no-sync \
+#       vla-env --config configs/env/libero.yaml --address tcp://127.0.0.1:5601
+#   UV_PROJECT_ENVIRONMENT=.venv-wm uv run --no-sync \
+#       vla-wm --config configs/wm/wan_libero_spatial.yaml --address tcp://127.0.0.1:5701
+#   UV_PROJECT_ENVIRONMENT=.venv-core uv run vla-core --config configs/core/wm_libero.yaml
+# En el cluster, todo junto y por ipc://: sbatch slurm/wm_libero_fidelity.sbatch
+#
+# Timeouts provisorios hasta PERF-02 (fase 7):
+# - environment_s: 120. Un reset de LIBERO crea el simulador si cambia la tarea.
+# - world_model_s: 1800. Un chunk de 50 acciones son 7 ventanas de ~6,6 s (job
+#   37632) por lote de max_batch secuencias; un simulate largo tarda minutos.
+#   PERF-02 lo fija en al menos 2 × un simulate de referencia.
+# - retries: 0. Reintentar un simulate que venció repite minutos de GPU y
+#   encola un segundo pedido detrás del primero en vla-wm.
+server: { address: "tcp://127.0.0.1:5555" }
+backend: { type: fake }
+environments:
+  - { id: libero-0, address: "tcp://127.0.0.1:5601" }
+world_model: { address: "tcp://127.0.0.1:5701" }
+timeouts: { environment_s: 120, world_model_s: 1800, retries: 0 }

@@ -48,7 +48,7 @@ commit.
 | 4 | Learner → Core → `vla-wm`, de punta a punta | tests, configs | `slow` | local | ✅ `c98a126`; jobs 37429/37431 |
 | 5 | Base de video: `VideoWorldModel` y sus piezas | `vla_wm` | `fast` | local | ✅ |
 | 6 | Adaptador Wan para LIBERO | `vla_wm` (extra `wan`), configs, slurm | `fast` + `heavy` | local + cluster | ✅ (`fast` en job 37624; `heavy` en el cluster, job 37632) |
-| 7 | Fidelidad contra LIBERO y tiempos | `scripts`, slurm, docs | sbatch | cluster | pendiente |
+| 7 | Fidelidad contra LIBERO y tiempos | `scripts`, slurm, docs | sbatch | cluster | 🟡 código y WMAP-T/PERF-T (`fast`) hechos; faltan las corridas de cluster |
 
 Las fases 1 a 5 se cierran por completo en la máquina de desarrollo (CPU, sin pesos). Las
 fases 6 y 7 tienen una parte local (`fast`) y una de cluster.
@@ -489,6 +489,47 @@ valores de configuración que el diseño deja abiertos.
 3. **`slurm/wm_libero_fidelity.sbatch`**: levanta los tres procesos por `ipc://` del job y
    corre WMAP y PERF con una suite por job (variable `SUITE`).
 4. **Mediciones PERF-01…04**: un script o un modo `--perf` del mismo `check_wm_vs_env.py`.
+
+### Estado de la fase 7 (2026-11-11)
+
+**Hecho (local, sin GPU):**
+
+1. ✅ `scripts/check_wm_vs_env.py`: WMAP-01…07 y PERF-02 por Core, en grupos (`replay`,
+   `effect`, `neutral`, `perf`) para repartirlos en jobs de una hora. Las decisiones
+   (demos rearmadas por `source_episode`, WMAP-05 sobre los éxitos del ambiente, dos
+   `simulate` para dos semillas) están en `Test World Model.md`, WMAP.
+2. ✅ `configs/core/wm_libero.yaml`: un `vla-env` LIBERO y un `vla-wm` Wan;
+   `environment_s: 120`, `world_model_s: 1800` provisorio y `retries: 0` (reintentar un
+   `simulate` vencido repite minutos de GPU).
+3. ✅ `slurm/wm_libero_fidelity.sbatch`: `SUITE` y `CHECKS`; limita el `vla-env` a la
+   suite, levanta los tres procesos por `ipc://` y deja `wmap.json` y `perf.json` en
+   `slurm/logs/wm-libero-fidelity-<JOB>/`.
+4. ✅ `scripts/perf_wm.py` (PERF-01/03/04, en proceso, en `.venv-wm`), separado de
+   `check_wm_vs_env.py` porque la memoria de la GPU se mide desde el proceso que carga el
+   modelo.
+5. ✅ WMAP-T (`vla_core/tests/test_wm_map_check.py`) y PERF-T
+   (`vla_wm/tests/test_wm_perf_script.py`), en `fast`.
+
+**Falta (cluster, sin GPU disponible al escribirlo):** las corridas, por suite y por grupo.
+Cada grupo cabe en una hora con sus valores por defecto (ver el encabezado del sbatch):
+
+```bash
+SKIP_SYNC=1 CHECKS=replay          sbatch slurm/wm_libero_fidelity.sbatch   # WMAP-01/02/03/05/07
+SKIP_SYNC=1 CHECKS=effect,neutral  sbatch slurm/wm_libero_fidelity.sbatch   # WMAP-04/06 (~55 min)
+SKIP_SYNC=1 CHECKS=perf            sbatch slurm/wm_libero_fidelity.sbatch   # PERF; PERF-02 puede pedir más de 1 h
+```
+
+y lo mismo con `SUITE=libero_object` y `SUITE=libero_goal` (sus checkpoints todavía no
+están en `.hf_cache`: el paso 2 del sbatch los baja, ~14 GB cada uno; conviene bajarlos
+antes desde el nodo de login). Con los resultados: revisar una vez los umbrales
+provisorios (con número de job), fijar `max_batch`, `gpu_memory_fraction` y
+`timeouts.world_model_s` en las configs, anotar el horizonte de WMAP-07 en
+`World Model Design.md` y confirmar o reabrir D5.
+
+**Riesgo conocido:** si los estados iniciales del benchmark no dejan que las demos
+resuelvan la tarea, WMAP-05 no tiene episodios exitosos y no se puede medir. En ese caso
+hay que reproducir las demos desde su propio estado inicial (que `lerobot/libero` no
+trae) o medir el acuerdo de otra forma, y decidirlo con el usuario.
 
 ### Tests
 

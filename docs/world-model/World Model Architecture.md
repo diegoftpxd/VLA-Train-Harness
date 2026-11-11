@@ -47,8 +47,10 @@ packages/vla_wm/                 # paquete nuevo; NO depende de vla_core
 configs/wm/                      # reach.yaml, wan_libero_{spatial,object,goal}.yaml
 configs/core/wm_reach.yaml       # Core + vla-wm reach
 configs/core/wm_libero.yaml      # Core + vla-env LIBERO + vla-wm Wan
-scripts/check_wm_vs_env.py       # suite WMAP (fidelidad contra LIBERO)
-slurm/wm_libero_check.sbatch     # smoke + LIBWM heavy en el cluster (WMAP: fase 7)
+scripts/check_wm_vs_env.py       # suite WMAP y PERF-02 (fidelidad contra LIBERO, por Core)
+scripts/perf_wm.py               # PERF-01/03/04 (tiempos, memoria y latente, en proceso)
+slurm/wm_libero_check.sbatch     # smoke + LIBWM heavy en el cluster (fase 6)
+slurm/wm_libero_fidelity.sbatch  # WMAP y PERF en el cluster (fase 7)
 ```
 
 **Reglas de dependencia** (las verifica ARCH-WM):
