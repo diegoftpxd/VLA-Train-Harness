@@ -357,7 +357,7 @@ DiffSynth-Studio (`RLinf/diffsynth-studio`, commit `2a2e05f`) y en
 | Clasificador | `ResnetRewModel`: imagen 256×256 en `[-1, 1]`, `float32`; la salida se **redondea** a 0/1. El ambiente de RLinf marca éxito si el máximo del chunk es ≥ 0,9 | `ClassifierSuccessDetector` binario; `threshold` 0,5 o 0,9 dan lo mismo |
 | Precisión | El pipeline corre en bf16 con `autocast`; el clasificador en `float32`. flash-attn es **opcional** (si falta, usa `scaled_dot_product_attention`) | En Turing (TITAN RTX), sin bf16 nativo, hay que probar bf16 y, si falla, fp16 |
 | Dependencias | El fork de DiffSynth (sin versión publicada) más `modelscope`, `timm`, `einops`, `transformers`, `accelerate`, `peft`, `safetensors`, etc. RLinf fija torch 2.11; con torch 2.6 funciona (job 37586) | **Decidido:** el fork como dependencia git fijada al commit `2a2e05f` en el extra `wan` de `vla_wm`, con sus dependencias listadas; conflicto con `openvla`/`pi0`; venv propio `.venv-wm` |
-| Latencia | En una TITAN RTX, bf16, batch 1 (job 37586): carga de 139 s, ~5 s por ventana de 8 cuadros (~0,63 s por cuadro) y pico de 13,5 GiB | `max_batch: 2` provisorio; `timeouts.world_model_s` y `max_batch` se fijan con PERF (fase 7) |
+| Latencia | En una TITAN RTX, bf16, batch 1 (job 37586): carga de 139 s, ~5 s por ventana de 8 cuadros (~0,63 s por cuadro) y pico de 13,5 GiB. En el harness (job 37632): ~6,6 s por ventana con clasificador y pico de 14,63 GiB con batch 2 | `max_batch: 2` provisorio; `timeouts.world_model_s` y `max_batch` se fijan con PERF (fase 7) |
 
 ---
 

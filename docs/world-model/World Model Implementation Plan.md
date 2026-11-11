@@ -47,7 +47,7 @@ commit.
 | 3 | Core con WorldModel por config, contra procesos `vla-wm` | `vla_core`, configs | `fast` + `distributed` | local | ✅ `distributed` en job 37422 |
 | 4 | Learner → Core → `vla-wm`, de punta a punta | tests, configs | `slow` | local | ✅ `c98a126`; jobs 37429/37431 |
 | 5 | Base de video: `VideoWorldModel` y sus piezas | `vla_wm` | `fast` | local | ✅ |
-| 6 | Adaptador Wan para LIBERO | `vla_wm` (extra `wan`), configs, slurm | `fast` + `heavy` | local + cluster | 🟡 6a y 6b local (`cbf5a46`, `fast` en job 37624); falta `wm_libero_check.sbatch` (job 37632) |
+| 6 | Adaptador Wan para LIBERO | `vla_wm` (extra `wan`), configs, slurm | `fast` + `heavy` | local + cluster | ✅ (`fast` en job 37624; `heavy` en el cluster, job 37632) |
 | 7 | Fidelidad contra LIBERO y tiempos | `scripts`, slurm, docs | sbatch | cluster | pendiente |
 
 Las fases 1 a 5 se cierran por completo en la máquina de desarrollo (CPU, sin pesos). Las
@@ -403,6 +403,19 @@ antes de `uv add`.**
             --out out --dtype bf16 --chunks 4' 2>&1 | tee logs/smoke_bf16.log
    ```
 
+4. ✅ **Cierre de cluster (2026-11-08, job 37632, `hydra`, TITAN RTX, bf16):**
+   `wm_libero_check.sbatch` con `libero_spatial` y `SKIP_SYNC=1` pasó entero en 16 min.
+   - Smoke: 1 secuencia de 280 acciones quietas (35 ventanas) en 232,7 s, ~6,6 s por
+     ventana de 8 cuadros (~0,83 s por cuadro, con clasificador, grabación y
+     calentamiento); `encode` 33 ms. Termina truncado en `max_steps`, como se espera sin
+     completar la tarea.
+   - Video (`slurm/logs/wm-libero-check-37632/`), revisado a ojo: la escena se mantiene
+     coherente los 280 cuadros encadenados y el brazo queda quieto con la acción nula, sin
+     degradarse. Que responde a la acción ya lo mostró la prueba de factibilidad.
+   - `heavy`: 28 tests en verde (LIBWM-04, LIBWM-06 y WM-01…13 directo y por la red), en
+     9,5 min. WM-11 (reproducibilidad) pasó sin tolerancia extra.
+   - LIBWM-06: pico de **14,63 GiB con `max_batch: 2`** (62 % de 23,5 GiB).
+
 **Notas:**
 
 - Hugging Face limita las descargas sin autenticar (error 429). Bajar con
@@ -432,7 +445,7 @@ antes de `uv add`.**
    3. corre `vla-wm --smoke` con `--record`;
    4. corre `pytest -m heavy` de LIBWM-04…06 y `test_wm_from_config.py`.
 
-   Pide la GPU por tipo (A40), como los sbatch de π0.
+   Pide la GPU por tipo (`titan_rtx`, en `hydra`), como los sbatch de π0.
 8. ✅ **`slurm/README.md`**: cómo instalar `.venv-wm`. Si el nodo de cómputo no puede
    compilar alguna dependencia, la primera vez se instala en el nodo de login, como pasó
    con `.venv-env`. También cómo correr el chequeo.
