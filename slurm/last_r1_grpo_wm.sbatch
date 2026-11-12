@@ -3,10 +3,10 @@
 # docs/learner/LaST-R1 Implementation Plan.md).
 #
 # Levanta en el mismo nodo, por sockets ipc:// propios del job:
-#   - vla-env LIBERO (CPU, .venv-env): los inicios reales (`reset`);
-#   - vla-wm Wan (GPU 0, .venv-wm): imagina cada chunk (`rollout_step`);
+#   - vla-env LIBERO (.venv-env, render EGL en la GPU): los inicios reales (`reset`);
+#   - vla-wm Wan (.venv-wm, GPU): imagina cada chunk (`rollout_step`);
 #   - vla-core (CPU, .venv-core): `simulate_step` + recompensa de éxito (×5);
-#   - vla-learner LaST-R1 con LoRA (GPU 1, .venv-last): conduce el ciclo
+#   - vla-learner LaST-R1 con LoRA (.venv-last, misma GPU): conduce el ciclo
 #       reset real → act → simulate_step → act → … hasta terminar, y actualiza con GRPO.
 #
 # Variables:
@@ -25,8 +25,8 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64gb
 #SBATCH --partition=ialab-high-unlimit   # llaima; ajustá a tu sitio
-#SBATCH --gres=gpu:a40:2                 # GPU 0: vla-wm (~15 GiB); GPU 1: LaST-R1 (~12 GiB)
-#SBATCH --qos=debug
+#SBATCH --gres=gpu:a40:1                 # una A40 (48 GB) para todo: vla-wm ~15 GiB + LaST-R1 ~12 GiB + render EGL de LIBERO
+#SBATCH --qos=debug                       # 1 h y UN job por usuario: no mandar junto con last_r1_check
 #SBATCH --output=slurm/logs/%x-%j.out
 #SBATCH --error=slurm/logs/%x-%j.err
 #SBATCH --time=1:00:00
@@ -83,9 +83,10 @@ if [[ "${SKIP_SYNC:-0}" != "1" ]]; then
     UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-last" uv sync --package vla-learner --extra last-r1
 fi
 CORE_PY=(env UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-core" uv run --no-sync)
-WM_PY=(env CUDA_VISIBLE_DEVICES=0 UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-wm" uv run --no-sync)
-ENV_PY=(env CUDA_VISIBLE_DEVICES= UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-env" uv run --no-sync)
-LEARNER_PY=(env CUDA_VISIBLE_DEVICES=1 UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-last" uv run --no-sync)
+# Los tres comparten la GPU del job: vla-env la necesita para el render EGL de MuJoCo.
+WM_PY=(env UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-wm" uv run --no-sync)
+ENV_PY=(env UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-env" uv run --no-sync)
+LEARNER_PY=(env UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-last" uv run --no-sync)
 
 echo ">> 2/3 Configs del job y procesos"
 export MUJOCO_GL="${MUJOCO_GL:-egl}"

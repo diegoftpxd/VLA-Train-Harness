@@ -23,7 +23,7 @@
 #SBATCH --mem=48gb
 #SBATCH --partition=ialab-high-unlimit   # llaima (A40 48 GB); ajustá a tu sitio
 #SBATCH --gres=gpu:a40:1
-#SBATCH --qos=debug
+#SBATCH --qos=debug                       # 1 h y UN job por usuario
 #SBATCH --output=slurm/logs/%x-%j.out
 #SBATCH --error=slurm/logs/%x-%j.err
 #SBATCH --time=1:00:00
@@ -50,5 +50,5 @@ fi
 
 nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv
 echo ">> Tests heavy de LaST-R1 con ${LAST_R1_CHECKPOINT}"
-UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-last" uv run --no-sync --with "pytest>=8.0" python -m pytest -m heavy -s -v \
+UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-last" uv run --no-sync python -m pytest -m heavy -s -v \
     -p no:cacheprovider packages/vla_learner/tests/test_last_r1_heavy.py

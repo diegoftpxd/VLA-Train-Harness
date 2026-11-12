@@ -69,3 +69,8 @@ conflicts = [
 
 [tool.uv.sources]
 vla-common = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
