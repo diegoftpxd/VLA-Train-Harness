@@ -270,3 +270,98 @@ class WorldModelContract:
         model = make_world_model()
         model.close()
         model.close()
+
+    # --- Lazo cerrado: ``rollout_step`` (WM-14…18) --------------------------------
+
+    # Diferencia media por píxel admitida entre encadenar ``rollout_step`` y un
+    # ``rollout`` de la misma secuencia (WM-14). 0 en modelos deterministas; un
+    # modelo con ruido por llamada la redefine (la dinámica de pasos no cambia).
+    step_chain_mean_atol: float = 0.0
+
+    def test_wm14_encadenar_pasos_equivale_a_rollout(
+        self,
+        make_world_model: MakeWorldModel,
+        sample_observation: Observation,
+        sample_chunk: ActionChunk,
+    ) -> None:
+        model = make_world_model()
+        latent = model.encode(sample_observation)
+        completo = model.rollout(latent, [[sample_chunk] * 3])[0]
+        otro = make_world_model()
+        actual = otro.encode(sample_observation)
+        encadenado: list[StepResult] = []
+        for _ in completo:
+            ((paso, actual),) = otro.rollout_step([actual], [sample_chunk])
+            encadenado.append(paso)
+        _mismos_pasos([completo], [encadenado], self.step_chain_mean_atol)
+        assert [p.info["wm_steps"] for p in completo] == [p.info["wm_steps"] for p in encadenado]
+
+    def test_wm15_un_paso_y_un_latente_por_entrada(
+        self,
+        make_world_model: MakeWorldModel,
+        sample_observation: Observation,
+        sample_chunk: ActionChunk,
+    ) -> None:
+        model = make_world_model()
+        latent = model.encode(sample_observation)
+        antes = _copia_latente(latent)
+        salida = model.rollout_step([latent, latent, latent], [sample_chunk] * 3)
+        assert len(salida) == 3
+        for paso, siguiente in salida:
+            assert isinstance(paso, StepResult) and paso.reward is None
+            assert isinstance(siguiente, LatentState)
+            assert siguiente.info["type"] == latent.info["type"]
+            assert siguiente.info["step"] == paso.info["wm_steps"]
+            assert siguiente.info["done"] == (paso.terminated or paso.truncated)
+        # No modifica los latentes de entrada y el siguiente sobrevive al wire.
+        np.testing.assert_array_equal(latent.values, antes.values)
+        assert latent.info == antes.info
+        ((_, siguiente),) = model.rollout_step([latent], [sample_chunk])
+        model.rollout_step([_por_el_wire(siguiente)], [sample_chunk])
+
+    def test_wm16_entradas_invalidas(
+        self,
+        make_world_model: MakeWorldModel,
+        sample_observation: Observation,
+        sample_chunk: ActionChunk,
+    ) -> None:
+        model = make_world_model(always_success=True)
+        latent = model.encode(sample_observation)
+        with pytest.raises(Exception, match="latentes y"):
+            model.rollout_step([latent, latent], [sample_chunk])
+        ((paso, terminado),) = model.rollout_step([latent], [sample_chunk])
+        assert paso.terminated and terminado.info["done"]
+        with pytest.raises(Exception, match="terminado"):
+            model.rollout_step([terminado], [sample_chunk])
+        dim = len(sample_chunk[0].values)
+        otra = [Action(values=np.zeros(dim + 1, dtype=np.float32))]
+        with pytest.raises(Exception, match="chunk 0"):
+            model.rollout_step([latent], [otra])
+
+    def test_wm17_trunca_encadenando(
+        self,
+        make_world_model: MakeWorldModel,
+        sample_observation: Observation,
+        sample_chunk: ActionChunk,
+    ) -> None:
+        max_steps = 2 * len(sample_chunk)
+        model = make_world_model(max_steps=max_steps)
+        actual = model.encode(sample_observation)
+        ((primero, actual),) = model.rollout_step([actual], [sample_chunk])
+        assert not (primero.terminated or primero.truncated)
+        ((segundo, actual),) = model.rollout_step([actual], [sample_chunk])
+        assert segundo.truncated and not segundo.terminated
+        assert segundo.info["wm_steps"] == max_steps and actual.info["done"]
+
+    def test_wm18_latente_de_otro_modelo_en_paso(
+        self,
+        make_world_model: MakeWorldModel,
+        sample_observation: Observation,
+        sample_chunk: ActionChunk,
+    ) -> None:
+        model = make_world_model()
+        latent = model.encode(sample_observation)
+        info: dict[str, Any] = {**latent.info, "type": "otro-modelo-inexistente"}
+        ajeno = LatentState(values=latent.values, extras=latent.extras, info=info)
+        with pytest.raises(Exception, match="latente de otro modelo"):
+            model.rollout_step([ajeno], [sample_chunk])

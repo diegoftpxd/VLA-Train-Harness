@@ -63,7 +63,7 @@ class ToyReachEnv:
             reward=-self._distance(),
             terminated=terminated,
             truncated=truncated,
-            info={"distance": self._distance()},
+            info={"distance": self._distance(), "success": terminated},
         )
 
     def observation(self) -> Observation:

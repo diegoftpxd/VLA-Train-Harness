@@ -519,7 +519,16 @@ está en [`World Model Implementation Plan.md`](World%20Model%20Implementation%2
 
 ## Decisiones abiertas
 
-- **Imaginación en lazo cerrado.** Hay tres caminos:
+- ~~**Imaginación en lazo cerrado.**~~ **Resuelto (plan de LaST-R1, fase 4):** una variante
+  batcheada de la opción 2. `WorldModel.rollout_step(latents, chunks)` avanza **un chunk desde
+  cada latente** y devuelve `(StepResult, LatentState)`; Core lo expone como
+  `simulate_step(observations, latents, actions, with_reward)`. La opción 2 tal como estaba
+  (un latente de partida por `simulate`) no alcanzaba: en un grupo GRPO cada secuencia
+  diverge desde el primer chunk, así que hace falta un paso sobre latentes distintos en un
+  solo lote. Core sigue sin estado del WorldModel (el latente viaja con el Learner), el
+  latente lleva `info["step"]` y `info["done"]`, y encadenar pasos equivale a `rollout`
+  (WM-14, salvo el ruido por llamada de los modelos de video). Suites WM-14…18, CORE-06/07,
+  SIMS. Las opciones que se habían considerado:
   1. **Sin cambiar el protocolo:** el Learner encadena `simulate` de un chunk, partiendo
      de la última observación predicha. Pierde el contexto de varios cuadros del modelo,
      porque cada `encode` arranca de una sola imagen.
@@ -532,8 +541,9 @@ está en [`World Model Implementation Plan.md`](World%20Model%20Implementation%2
   protocolo, así que, según `CLAUDE.md`, exige actualizar `CoreClient` y la suite CORE.
 - **Semilla en `simulate`.** Agregarla (opcional) haría reproducible cada llamada y no solo
   la corrida (D9). Es un cambio de protocolo; se decide junto con el lazo cerrado.
-- **Detector de éxito como Reward Model.** Ligado al prerrequisito 1 de RL sobre LIBERO
-  (`ScoreItem` sin `info`).
+- ~~**Detector de éxito como Reward Model.**~~ **Resuelto:** `ScoreItem` lleva `info` y
+  `SuccessRewardModel` puntúa con `info["success"]`, que pone el `SuccessDetector` del
+  modelo (ver `Core Design.md`).
 - **`libero_10`.** WoVR no lo cubre. Si hace falta, se agrega el adaptador de VLA-RFT.
 
 ---

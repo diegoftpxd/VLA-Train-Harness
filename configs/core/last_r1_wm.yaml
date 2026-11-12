@@ -1,0 +1,10 @@
+# Core del lazo LaST-R1 + world model (configs/last_r1_grpo_wm.yaml): un ambiente
+# LIBERO real para los inicios, el WM Wan de la suite y la recompensa de éxito de
+# LaST-R1 (5 al terminar con éxito). Timeouts provisorios como wm_libero.yaml.
+server: { address: "tcp://127.0.0.1:5555" }
+backend: { type: fake }
+environments:
+  - { id: libero-0, address: "tcp://127.0.0.1:5601" }
+world_model: { address: "tcp://127.0.0.1:5701" }
+reward: { type: success, coef: 5.0 }
+timeouts: { environment_s: 120, world_model_s: 1800, retries: 0 }

@@ -87,7 +87,7 @@ La suite más importante: la debe pasar todo modelo, sea un adaptador o una `Com
 |POL-06|`act` no tiene efectos secundarios|No crea grafo de gradientes, no cambia los pesos y no cambia el modo `train`/`eval`|
 |POL-07|Las acciones salen en unidades reales|Con un normalizador cuyas estadísticas tienen escalas muy distintas por dimensión, las acciones de `act` quedan en esas escalas y no en [-1, 1]|
 |POL-08|Consistencia entre `act` y `evaluate_actions`|Evaluar las acciones recién generadas, con sus `extras`, da la misma log-prob que entregó `act`. Es lo que garantiza que el cociente de PPO valga 1 al inicio|
-|POL-09|Consistencia sin `extras`|Lo mismo que POL-08 pasando `extras=None`. Para cabezas con tokens se acepta la tolerancia de bf16, por el redondeo al re-tokenizar|
+|POL-09|Consistencia sin `extras`|Lo mismo que POL-08 pasando `extras=None`. Para cabezas con tokens se acepta la tolerancia de bf16, por el redondeo al re-tokenizar. Una política que declara `LOG_PROB_NEEDS_EXTRAS = True` (la acción ejecutada no determina la muestra, como en LaST-R1: latentes, corte del razonamiento y gripper binarizado) debe en cambio lanzar `ValueError` con `extras=None`, en vez de devolver una log-prob que no corresponde a la muestra|
 |POL-10|`evaluate_actions` produce gradientes|`log_probs.sum().backward()` deja gradientes finitos en todos los parámetros entrenables y en ninguno congelado|
 |POL-11|`imitation_loss` es válida|Devuelve un escalar finito y métricas `float`; su backward deja gradientes solo en parámetros entrenables|
 |POL-12|Congelado y LoRA se respetan|Tras un paso del optimizador, los parámetros fuera de `trainable_parameters()` no cambiaron|
@@ -191,6 +191,8 @@ La misma suite corre contra `FakeCoreClient` y contra el `CoreClient` real conec
 |CORE-03|Episodio terminado|Un `step` sobre un ambiente terminado sin `reset` lanza error|
 |CORE-04|Timeout|Si Core no responde, se lanza un error de timeout en el plazo configurado, sin bloquearse|
 |CORE-05|Recompensa opcional|Con `with_reward=False`, `reward` llega en `None`|
+|CORE-06|`simulate_step` encadena latentes|Dos secuencias en lazo cerrado desde el mismo inicio: un `(StepResult, LatentState)` por secuencia, el latente devuelto sirve de inicio del paso siguiente y encadenar pasos da lo mismo que `simulate` de la secuencia completa (terminación y recompensa)|
+|CORE-07|`simulate_step` con recompensa opcional|Con `with_reward=False`, `reward` llega en `None`; el latente llega con su `info`|
 
 ### `DataSource` y `RolloutCollector` (DATA)
 

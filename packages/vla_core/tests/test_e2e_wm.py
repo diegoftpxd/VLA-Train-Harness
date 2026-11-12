@@ -78,3 +78,33 @@ def test_e2e_wm02_mezcla_de_ambiente_y_world_model(tmp_path) -> None:
         despues = success_rate(learner.policy)
         assert set(fuentes) == {"env", "world_model"}
         assert despues > antes + 0.3
+
+
+def test_e2e_wm03_grpo_por_episodios_en_lazo_cerrado(tmp_path) -> None:
+    """El lazo del plan de LaST-R1: inicio real (``reset`` de un ``vla-env``), la
+    política decide cada chunk mirando lo que imagina el ``vla-wm`` y Core avanza
+    las secuencias con ``simulate_step``; GRPO con ventaja de resultado por
+    episodio. Recompensa densa del Reward Model fake (−distancia por paso), cuya
+    suma es el resultado del episodio."""
+    datos = {
+        "type": "world_model_episodes",
+        "env_ids": ENV_IDS,
+        "group_size": 8,
+        "num_starts": 8,
+        "seeds": {"start": 0, "count": 64},
+        "max_chunks": 20,
+    }
+    grpo = {
+        **GRPO,
+        "update_epochs": 4,
+        "minibatch_size": 512,
+        "advantage": {"type": "group_outcome"},
+    }
+    with core_con_procesos(world_model=True) as server:
+        learner = _learner(
+            server.address, tmp_path, _policy(init_log_std=-0.5), grpo, datos, lr=2e-3
+        )
+        antes = success_rate(learner.policy)
+        learner.train(200)
+        despues = success_rate(learner.policy)
+        assert despues > antes + 0.3 and despues > 0.6

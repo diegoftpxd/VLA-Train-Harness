@@ -19,7 +19,7 @@ from typing import Any
 
 from vla_common.environment import Environment, check_action_chunk
 from vla_common.types import ActionChunk, Observation, StepResult, Transition
-from vla_common.world_model import check_action_sequences
+from vla_common.world_model import LatentState, check_action_sequences
 from vla_core.dataset import AppendableDataset, Dataset
 from vla_core.environments import EnvironmentRegistry
 from vla_core.episodes import EpisodeManager, EpisodeStore
@@ -102,6 +102,7 @@ class Core:
                     observation=previa,
                     action=chunk,
                     next_observation=resultado.observation,
+                    info=dict(resultado.info),
                 )
                 for _, chunk, previa, resultado in pendientes
             ]
@@ -164,6 +165,7 @@ class Core:
                         observation=previa,
                         action=action_sequences[i][j],
                         next_observation=paso.observation,
+                        info=dict(paso.info),
                     )
                 )
                 indices.append((i, j))
@@ -174,6 +176,55 @@ class Core:
         for (i, j), recompensa in zip(indices, recompensas, strict=True):
             salida[i][j] = dataclasses.replace(salida[i][j], reward=recompensa)
         return salida
+
+    def simulate_step(
+        self,
+        observations: list[Observation],
+        latents: list[LatentState | None],
+        actions: list[ActionChunk],
+        with_reward: bool,
+    ) -> list[tuple[StepResult, LatentState]]:
+        """Imaginación en lazo cerrado (ver ``CoreInterface.simulate_step``).
+
+        Las secuencias sin latente se codifican desde su observación; después,
+        un ``rollout_step`` batcheado y una sola llamada a ``score``. Core no
+        guarda nada: el latente vuelve al Learner.
+        """
+        if not (len(observations) == len(latents) == len(actions)):
+            raise ValueError(
+                f"simulate_step: {len(observations)} observaciones, {len(latents)} latentes y "
+                f"{len(actions)} acciones"
+            )
+        spec = self._world_model.spec
+        if not self._world_model_validado:
+            self._validar_world_model(spec)
+        for i, chunk in enumerate(actions):
+            try:
+                check_action_chunk(chunk, spec.action_dim)
+            except ValueError as error:
+                raise ValueError(f"secuencia {i}: {error}") from error
+        actuales = [
+            self._world_model.encode(obs) if lat is None else lat
+            for obs, lat in zip(observations, latents, strict=True)
+        ]
+        pasos = self._world_model.rollout_step(actuales, actions)
+        if not with_reward:
+            return pasos
+        items = [
+            ScoreItem(
+                instruction=obs.instruction,
+                observation=obs,
+                action=chunk,
+                next_observation=paso.observation,
+                info=dict(paso.info),
+            )
+            for obs, chunk, (paso, _) in zip(observations, actions, pasos, strict=True)
+        ]
+        recompensas = self._scorer.score(items)
+        return [
+            (dataclasses.replace(paso, reward=recompensa), latente)
+            for (paso, latente), recompensa in zip(pasos, recompensas, strict=True)
+        ]
 
     def _usar_ambiente(self, env_id: str, operacion: Callable[[Environment], Any]) -> Any:
         """Ejecuta ``operacion(env)`` manejando la caída del ambiente.

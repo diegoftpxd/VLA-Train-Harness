@@ -1,0 +1,38 @@
+# GRPO de LaST-R1 en el ambiente LIBERO real, por episodios completos
+# (docs/learner/LaST-R1 Implementation Plan.md, fase 3). Cada grupo de 8 procesos
+# vla-env arranca de la misma (tarea, semilla) y corre el episodio entero.
+seed: 0
+device: cuda
+
+core: {type: zmq, address: "tcp://127.0.0.1:5555", timeout_s: 600.0}
+
+policy:
+  type: last_r1
+  pretrained: chenhao01/LaST-R1/LaST-R1-Warmup/last-r1-warmup-libero_spatial-oneshot
+  unnorm_key: libero
+  torch_dtype: bfloat16
+  temperature: 1.6
+  lora: {r: 32, alpha: 64}
+  gradient_checkpointing: true
+
+algorithm:
+  type: grpo
+  clip_ratio: 0.2
+  kl_coef: 0.0
+  update_epochs: 1
+  minibatch_size: 8
+  advantage: {type: group_outcome}
+
+data:
+  type: env_episodes
+  env_ids: [libero-0, libero-1, libero-2, libero-3, libero-4, libero-5, libero-6, libero-7]
+  group_size: 8
+  tasks: null
+  seeds: {start: 0, count: 50}
+  max_chunks: 35
+
+optimizer: {name: adamw, lr: 3.0e-5, grad_clip: 1.0, scheduler: null, precision: bf16, grad_accumulation: 4}
+
+checkpoint: {directory: checkpoints/last_r1_grpo_env, every: 10, keep_last: 3}
+
+num_iterations: 100

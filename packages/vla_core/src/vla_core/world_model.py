@@ -101,6 +101,20 @@ class WorldModelClient(WorldModel):
         )
         return [[wire.step_result_from_wire(r) for r in seq] for seq in response["sequences"]]
 
+    def rollout_step(
+        self, latents: list[LatentState], chunks: list[ActionChunk]
+    ) -> list[tuple[StepResult, LatentState]]:
+        response = self._channel.call(
+            {
+                "call": "rollout_step",
+                "latents": [latent_to_wire(lat) for lat in latents],
+                "chunks": [wire.action_chunk_to_wire(c) for c in chunks],
+            }
+        )
+        return [
+            (wire.step_result_from_wire(r), latent_from_wire(lat)) for r, lat in response["results"]
+        ]
+
     def close(self) -> None:
         if self._closed:
             return

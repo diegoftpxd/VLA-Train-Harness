@@ -307,7 +307,13 @@ def test_libwm08_cuadros_validos_y_observacion_canonica() -> None:
 
 @pytest.mark.fast
 class TestWanConPipelineFalso(WorldModelContract):
-    """WM-01…13 sobre el adaptador real, con el pipeline reemplazado (LIBWM-08)."""
+    """WM-01…18 sobre el adaptador real, con el pipeline reemplazado (LIBWM-08)."""
+
+    # WM-14: el pipeline falso pinta el canal verde con ruido de la semilla de cada
+    # llamada (como el real), así que encadenar ``rollout_step`` cambia ese canal
+    # (|Δ| medio ≈ 85/255 en un canal de tres ≈ 0,11). Rojo y azul, la terminación
+    # y ``wm_steps`` coinciden; 0,2 deja pasar solo ese ruido.
+    step_chain_mean_atol = 0.2
 
     @pytest.fixture
     def make_world_model(self):  # noqa: ANN201

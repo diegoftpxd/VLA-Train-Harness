@@ -48,6 +48,16 @@ def _handle(request: dict[str, Any], backend: CoreInterface) -> dict[str, Any]:
         ]
         salida = backend.simulate(start, secuencias, request["with_reward"])
         return {"sequences": [[wire.step_result_to_wire(r) for r in seq] for seq in salida]}
+    if call == "simulate_step":
+        from vla_common.world_model import latent_from_wire, latent_to_wire  # noqa: PLC0415
+
+        pasos = backend.simulate_step(
+            [wire.observation_from_wire(o) for o in request["observations"]],
+            [None if lat is None else latent_from_wire(lat) for lat in request["latents"]],
+            [wire.action_chunk_from_wire(c) for c in request["actions"]],
+            request["with_reward"],
+        )
+        return {"results": [[wire.step_result_to_wire(r), latent_to_wire(lat)] for r, lat in pasos]}
     if call == "sample_supervised":
         pares = backend.sample_supervised(request["n"], request["filters"])
         return {

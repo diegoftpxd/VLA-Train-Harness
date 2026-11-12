@@ -99,6 +99,7 @@ Todas las llamadas aceptan listas para atender varios ambientes en paralelo con 
 |`reset(env_ids, task?, seed?)`|Ambientes a reiniciar; tarea y semilla opcionales|`episode_id` y `Observation` por ambiente|Antes `reset_state`. Permite elegir tarea y reproducir episodios|
 |`step(env_ids, actions, with_reward)`|Un `ActionChunk` por ambiente|`StepResult` por ambiente|Antes `execute_action`. Devuelve `terminated` y `truncated`|
 |`simulate(start, action_sequences, with_reward)`|Observación o `episode_id` + paso de partida; varias secuencias de acciones|Una lista de `StepResult` por secuencia|Antes `simulate_actions`. Devuelve todos los pasos, no solo el final|
+|`simulate_step(observations, latents, actions, with_reward)`|Por secuencia: la observación desde la que se decidió, su latente (`None` al empezar) y un `ActionChunk`|`(StepResult, LatentState)` por secuencia|Nueva (LaST-R1, fase 4). **Imaginación en lazo cerrado:** la política decide cada chunk mirando lo imaginado; Core no guarda estado, el latente viaja con el Learner|
 |`sample_supervised(n, filters?)`|Cantidad y filtros opcionales (tarea, embodiment)|Lista de pares (`Observation`, `ActionChunk`)|Antes `pull_supervised`. Corregido: la entrada es la cantidad, la salida son los pares|
 |`get_episode(episode_id)`|Id de episodio|Lista de `Transition`|Nueva. Recuperar episodios registrados por Core|
 

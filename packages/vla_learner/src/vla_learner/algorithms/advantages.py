@@ -121,3 +121,48 @@ class GroupRelativeAdvantage(AdvantageEstimator):
             centrado = recompensas - media
             advantages[indices] = centrado / desviacion if self.normalize_std else centrado
         return advantages, rewards.clone()
+
+
+class EpisodeOutcomeAdvantage(AdvantageEstimator):
+    """GRPO por episodios: la ventaja de **resultado** de cada episodio, repetida en
+    todas sus filas (como SimpleVLA-RL y LaST-R1 con recompensa de éxito).
+
+    El retorno de un episodio es la suma de sus recompensas (con recompensa de
+    éxito, ``coef`` si terminó bien y 0 si no). Los episodios se comparan con los
+    de su grupo (``group_ids``: mismo inicio): ``A = (R − media) / std`` sobre
+    **episodios**, no sobre filas, así un episodio largo no pesa más en la media.
+    Un grupo degenerado (todos iguales o un solo episodio) da ventaja 0.
+    """
+
+    def __init__(self, normalize_std: bool = True) -> None:
+        self.normalize_std = normalize_std
+
+    def compute(self, batch: RolloutBatch) -> tuple[Tensor, Tensor]:
+        if batch.group_ids is None:
+            raise ValueError("EpisodeOutcomeAdvantage necesita group_ids en el batch.")
+        episodios = _grupos_ordenados(batch)
+        retorno = {ep: float(batch.rewards[filas].sum()) for ep, filas in episodios.items()}
+        grupo_de: dict[str, int] = {}
+        for ep, filas in episodios.items():
+            grupos = {int(batch.group_ids[f]) for f in filas}
+            if len(grupos) != 1:
+                raise ValueError(f"el episodio {ep!r} tiene filas de varios grupos: {grupos}")
+            grupo_de[ep] = grupos.pop()
+        por_grupo: dict[int, list[str]] = defaultdict(list)
+        for ep, grupo in grupo_de.items():
+            por_grupo[grupo].append(ep)
+
+        advantages = torch.zeros(len(batch), dtype=torch.float32)
+        returns = torch.zeros(len(batch), dtype=torch.float32)
+        for eps in por_grupo.values():
+            valores = torch.tensor([retorno[ep] for ep in eps], dtype=torch.float32)
+            media = valores.mean()
+            desviacion = valores.std(unbiased=False)
+            for ep, valor in zip(eps, valores, strict=True):
+                filas = torch.tensor(episodios[ep])
+                returns[filas] = valor
+                if len(eps) <= 1 or float(desviacion) < _EPS:
+                    continue
+                centrado = valor - media
+                advantages[filas] = centrado / desviacion if self.normalize_std else centrado
+        return advantages, returns

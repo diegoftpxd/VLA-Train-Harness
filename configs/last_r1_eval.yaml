@@ -1,0 +1,15 @@
+# LaST-R1 para evaluar con scripts/eval_success.py (slurm/last_r1_check.sbatch).
+# Sin LoRA: se evalúan los pesos publicados tal cual.
+seed: 0
+device: cuda
+core: {type: zmq, address: "tcp://127.0.0.1:5555", timeout_s: 600.0}
+policy:
+  type: last_r1
+  pretrained: chenhao01/LaST-R1/LaST-R1-RL/last-r1-rl-libero_spatial
+  unnorm_key: libero
+  torch_dtype: bfloat16
+  gradient_checkpointing: false
+algorithm: {type: bc}
+data: {type: supervised, batch_size: 1}
+optimizer: {name: adamw, lr: 1.0e-5, scheduler: null, precision: bf16}
+checkpoint: {directory: checkpoints/last_r1_eval, every: 1000000, keep_last: 1}

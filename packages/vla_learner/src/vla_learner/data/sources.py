@@ -112,6 +112,117 @@ class WorldModelRolloutSource(DataSource):
         )
 
 
+class StartRotation:
+    """Rota los inicios ``(task, seed)`` de GRPO por episodios.
+
+    Recorre el producto ``tasks × seeds`` en un orden barajado con ``shuffle_seed``
+    y vuelve a empezar al agotarlo. En LIBERO la semilla elige
+    ``init_states[seed % N]`` (``LiberoEnvironment.reset``), así que los miembros
+    de un grupo arrancan exactamente del mismo estado. ``tasks=[None]`` deja la
+    tarea al ambiente; ``seeds=[None]`` da inicios aleatorios (sin grupos
+    comparables: solo sirve con ``group_size=1``).
+    """
+
+    def __init__(
+        self,
+        tasks: list[str | None] | None = None,
+        seeds: list[int | None] | None = None,
+        shuffle_seed: int = 0,
+    ) -> None:
+        tareas: list[str | None] = list(tasks) if tasks else [None]
+        semillas: list[int | None] = list(seeds) if seeds else [None]
+        self._pares = [(t, s) for t in tareas for s in semillas]
+        self._rng = random.Random(shuffle_seed)
+        self._orden: list[tuple[str | None, int | None]] = []
+
+    def next(self, n: int) -> list[tuple[str | None, int | None]]:
+        salida: list[tuple[str | None, int | None]] = []
+        while len(salida) < n:
+            if not self._orden:
+                self._orden = list(self._pares)
+                self._rng.shuffle(self._orden)
+            salida.append(self._orden.pop())
+        return salida
+
+
+class EnvEpisodeSource(DataSource):
+    """GRPO por episodios en el ambiente real (``type: env_episodes``).
+
+    ``env_ids`` se parte en grupos de ``group_size``; cada grupo corre un episodio
+    completo desde el mismo ``(task, seed)``. Ver ``collect_env_episodes``.
+    """
+
+    def __init__(
+        self,
+        collector: RolloutCollector,
+        env_ids: list[str],
+        group_size: int,
+        starts: StartRotation,
+        max_chunks: int,
+    ) -> None:
+        if group_size < 2 or len(env_ids) % group_size != 0:
+            raise ValueError("env_episodes: group_size >= 2 y len(env_ids) múltiplo de group_size.")
+        self.collector = collector
+        self.env_ids = env_ids
+        self.group_size = group_size
+        self.starts = starts
+        self.max_chunks = max_chunks
+
+    @property
+    def batch_type(self) -> type[Batch]:
+        return RolloutBatch
+
+    def next_batch(self, policy: VLAPolicy) -> Batch:
+        inicios = self.starts.next(len(self.env_ids) // self.group_size)
+        return self.collector.collect_env_episodes(
+            policy, self.env_ids, inicios, self.group_size, self.max_chunks
+        )
+
+
+class WorldModelEpisodeSource(DataSource):
+    """GRPO por episodios imaginados en lazo cerrado (``type: world_model_episodes``).
+
+    Por batch: ``num_starts`` inicios reales (``reset`` en los ``env_ids``) y
+    ``group_size`` secuencias por inicio, que la política conduce chunk a chunk
+    sobre las observaciones que imagina el WorldModel. Ver
+    ``collect_world_model_episodes``.
+    """
+
+    def __init__(
+        self,
+        collector: RolloutCollector,
+        env_ids: list[str],
+        group_size: int,
+        num_starts: int,
+        starts: StartRotation,
+        max_chunks: int,
+    ) -> None:
+        if group_size < 2 or num_starts < 1 or not env_ids:
+            raise ValueError("world_model_episodes: group_size >= 2, num_starts >= 1 y env_ids.")
+        self.collector = collector
+        self.env_ids = env_ids
+        self.group_size = group_size
+        self.num_starts = num_starts
+        self.starts = starts
+        self.max_chunks = max_chunks
+        self._batches = 0
+
+    @property
+    def batch_type(self) -> type[Batch]:
+        return RolloutBatch
+
+    def next_batch(self, policy: VLAPolicy) -> Batch:
+        self._batches += 1
+        return self.collector.collect_world_model_episodes(
+            policy,
+            self.env_ids,
+            self.starts.next(self.num_starts),
+            self.group_size,
+            self.max_chunks,
+            batch_id=self._batches,
+        )
+
+
 class MixedSource(DataSource):
     def __init__(self, sources: list[DataSource], weights: list[float], seed: int = 0) -> None:
         tipos = {source.batch_type for source in sources}

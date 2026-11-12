@@ -93,6 +93,12 @@ class VLAPolicy(nn.Module, ABC):
 
     processor: ObservationProcessor
 
+    # ``True`` si ``evaluate_actions`` necesita los ``extras`` de ``act``: la acción
+    # ejecutada no determina la muestra (p. ej. LaST-R1, con latentes y un corte
+    # que no dejan rastro en la acción). Esas políticas lanzan ``ValueError`` con
+    # ``extras=None`` en vez de devolver una log-prob inventada (POL-09).
+    LOG_PROB_NEEDS_EXTRAS: bool = False
+
     @property
     @abstractmethod
     def capabilities(self) -> set[Capability]: ...

@@ -1,0 +1,53 @@
+# GRPO de LaST-R1 en lazo cerrado sobre el world model Wan de LIBERO
+# (docs/learner/LaST-R1 Implementation Plan.md, fase 4). Por batch, el Learner:
+#   1. pide a Core el `reset` de un ambiente LIBERO real (tarea y semilla rotando),
+#   2. LaST-R1 decide un chunk de 8 acciones por secuencia (group_size por inicio),
+#   3. Core avanza todas las secuencias un chunk en el WM (`simulate_step`) y las
+#      puntúa con el Reward Model de éxito; el latente vuelve al Learner,
+# y repite 2-3 hasta que cada secuencia termina (éxito del clasificador del WM) o
+# trunca (max_steps del WM). Ventaja de resultado por episodio (`group_outcome`).
+#
+# Procesos (todo junto: sbatch slurm/last_r1_grpo_wm.sbatch):
+#   vla-env  --config configs/env/libero.yaml          (.venv-env, CPU)
+#   vla-wm   --config configs/wm/wan_libero_spatial.yaml (.venv-wm, GPU 0)
+#   vla-core --config configs/core/last_r1_wm.yaml     (.venv-core, CPU)
+#   vla-learner --config configs/last_r1_grpo_wm.yaml  (.venv-last, GPU 1)
+seed: 0
+device: cuda
+
+core: {type: zmq, address: "tcp://127.0.0.1:5555", timeout_s: 3600.0}
+
+policy:
+  type: last_r1
+  # Warmup one-shot de libero_spatial: el punto de partida del RL del paper.
+  pretrained: chenhao01/LaST-R1/LaST-R1-Warmup/last-r1-warmup-libero_spatial-oneshot
+  unnorm_key: libero
+  torch_dtype: bfloat16
+  temperature: 1.6
+  sigma_latent: 10.0
+  lora: {r: 32, alpha: 64}
+  gradient_checkpointing: true
+
+algorithm:
+  type: grpo
+  clip_ratio: 0.2
+  kl_coef: 0.0
+  update_epochs: 1
+  minibatch_size: 8          # filas por micro-batch de evaluate_actions (§2.8: ~11,5 GiB)
+  advantage: {type: group_outcome}
+
+data:
+  type: world_model_episodes
+  env_ids: [libero-0]
+  group_size: 8
+  num_starts: 1
+  # Las 10 tareas de libero_spatial (las cubre el WM de Wan de esa suite).
+  tasks: null                # null = la tarea por defecto del ambiente; poné la lista de instrucciones
+  seeds: {start: 0, count: 50}
+  max_chunks: 35             # 280 acciones / 8 por chunk
+
+optimizer: {name: adamw, lr: 3.0e-5, grad_clip: 1.0, scheduler: null, precision: bf16, grad_accumulation: 4}
+
+checkpoint: {directory: checkpoints/last_r1_grpo_wm, every: 10, keep_last: 3}
+
+num_iterations: 100

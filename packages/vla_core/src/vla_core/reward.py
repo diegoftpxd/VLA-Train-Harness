@@ -10,7 +10,7 @@ los ambientes (o secuencias) en un solo batch y reparte las recompensas.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from vla_common import wire
@@ -21,18 +21,41 @@ from vla_core.rpc import RpcChannel
 @dataclass
 class ScoreItem:
     """Una transición a puntuar; la instrucción viaja en la observación, pero se
-    pasa explícita para que el Reward Model no dependa de dónde la lee."""
+    pasa explícita para que el Reward Model no dependa de dónde la lee.
+
+    ``info`` es el ``info`` del paso que produjo ``next_observation`` (del ambiente
+    o del world model): trae ``success``, que usa ``SuccessRewardModel``.
+    """
 
     instruction: str
     observation: Observation
     action: ActionChunk
     next_observation: Observation
+    info: dict[str, Any] = field(default_factory=dict)
 
 
 class RewardModel(ABC):
     @abstractmethod
     def score(self, items: list[ScoreItem]) -> list[float]:
         """Una recompensa por item, en el mismo orden. Acepta batch vacío."""
+
+
+class SuccessRewardModel(RewardModel):
+    """Recompensa de resultado: ``coef`` si el paso terminó con éxito
+    (``info["success"]``), ``failure`` si no.
+
+    Es la recompensa de LaST-R1 (éxito binario × 5 al final del episodio) y la que
+    usa GRPO por episodios. Vale igual para el ambiente (``vla-env`` pone
+    ``success``) y para el world model (lo decide su ``SuccessDetector``), así que
+    las recompensas real e imaginada tienen la misma escala.
+    """
+
+    def __init__(self, coef: float = 1.0, failure: float = 0.0) -> None:
+        self.coef = float(coef)
+        self.failure = float(failure)
+
+    def score(self, items: list[ScoreItem]) -> list[float]:
+        return [self.coef if item.info.get("success") else self.failure for item in items]
 
 
 class RewardScorer:
@@ -56,6 +79,7 @@ def _item_to_wire(item: ScoreItem) -> dict[str, Any]:
         "observation": wire.observation_to_wire(item.observation),
         "action": wire.action_chunk_to_wire(item.action),
         "next_observation": wire.observation_to_wire(item.next_observation),
+        "info": dict(item.info),
     }
 
 
@@ -65,6 +89,7 @@ def _item_from_wire(data: dict[str, Any]) -> ScoreItem:
         observation=wire.observation_from_wire(data["observation"]),
         action=wire.action_chunk_from_wire(data["action"]),
         next_observation=wire.observation_from_wire(data["next_observation"]),
+        info=dict(data.get("info", {})),
     )
 
 

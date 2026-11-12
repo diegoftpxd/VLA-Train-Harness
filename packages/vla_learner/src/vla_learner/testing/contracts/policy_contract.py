@@ -119,6 +119,11 @@ class VLAPolicyContract:
             pytest.skip("sin LOG_PROB")
         out = policy.act(inputs)
         assert out.log_probs is not None
+        if policy.LOG_PROB_NEEDS_EXTRAS:
+            # La acción no determina la muestra: sin extras debe negarse, no inventar.
+            with pytest.raises(ValueError):
+                policy.evaluate_actions(inputs, out.actions, None)
+            return
         ev = policy.evaluate_actions(inputs, out.actions, None)
         assert torch.allclose(out.log_probs, ev.log_probs, atol=1e-2)
 

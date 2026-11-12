@@ -62,3 +62,31 @@ class CoreClientContract:
         client.reset(["e0"], seed=3)
         (resultado,) = client.step(["e0"], [_quieto()], with_reward=False)
         assert resultado.reward is None
+
+    def test_core06_simulate_step_encadena_latentes(self, client):
+        """Lazo cerrado: un paso por secuencia, el latente devuelto sirve para el
+        siguiente y el resultado coincide con ``simulate`` de la secuencia entera."""
+        ((_, obs),) = client.reset(["e0"], seed=4)
+        chunk = _chunk([0.01, -0.01])
+        completo = client.simulate(obs, [[chunk, chunk, chunk]], with_reward=True)[0]
+        observaciones = [obs, obs]
+        latentes = [None, None]
+        encadenado = []
+        for _ in completo:
+            pasos = client.simulate_step(observaciones, latentes, [chunk, chunk], with_reward=True)
+            assert len(pasos) == 2
+            encadenado.append(pasos[0][0])
+            observaciones = [p.observation for p, _ in pasos]
+            latentes = [lat for _, lat in pasos]
+        for a, b in zip(completo, encadenado, strict=True):
+            assert a.terminated == b.terminated and a.truncated == b.truncated
+            assert a.reward == pytest.approx(b.reward)
+            assert np.allclose(a.observation.proprio, b.observation.proprio)
+
+    def test_core07_simulate_step_recompensa_opcional(self, client):
+        ((_, obs),) = client.reset(["e0"], seed=5)
+        ((paso, latente),) = client.simulate_step([obs], [None], [_quieto()], with_reward=False)
+        assert paso.reward is None
+        assert latente.info  # el latente viaja con su metadata
+        ((paso, _),) = client.simulate_step([paso.observation], [latente], [_quieto()], True)
+        assert paso.reward is not None

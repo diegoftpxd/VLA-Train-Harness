@@ -98,6 +98,7 @@ Responsabilidad de cada método (el detalle de los flujos está más abajo):
 - `reset`: por cada `env_id`, pide el cliente al registro, llama `reset`, abre un episodio en `EpisodeManager` y devuelve `(episode_id, observación)`.
 - `step`: enruta cada chunk a su Environment, respeta las reglas de episodio, puntúa el batch con `RewardScorer` si `with_reward`, registra cada `Transition` y devuelve los `StepResult`.
 - `simulate`: resuelve el punto de partida, usa el `WorldModel` para imaginar las secuencias, las puntúa con el mismo `RewardScorer` y devuelve un `StepResult` por paso de cada secuencia.
+- `simulate_step` (lazo cerrado, ver `docs/learner/LaST-R1 Implementation Plan.md`): avanza **un chunk** por secuencia, cada una desde su propio latente (`encode` de la observación si llega `None`), con un solo `WorldModel.rollout_step` y una sola llamada a `score`. Devuelve `(StepResult, LatentState)` por secuencia; Core no guarda el latente ni las transiciones imaginadas.
 - `sample_supervised`: delega en `Dataset.sample(n, filters)` (acciones en unidades reales; el Learner las marca con `source="dataset"`).
 - `ingest_episode` (gancho, fuera del protocolo): reinyecta un episodio exitoso del almacén en el Dataset (ver "Datos").
 - `get_episode`: delega en `EpisodeStore.get`.
@@ -206,6 +207,8 @@ class RewardScorer:
     def __init__(self, reward_model: RewardModel): ...
     def score(self, items: list[ScoreItem]) -> list[float]: ...
 ```
+
+`ScoreItem` lleva también `info`: el `info` del paso que produjo `next_observation` (del ambiente o del WorldModel), con `success`. Así un Reward Model puede usar el éxito sin inferirlo de imágenes. **`SuccessRewardModel(coef, failure)`** devuelve `coef` si `info["success"]` y `failure` si no: es la recompensa de resultado de LaST-R1 (éxito × 5) y vale igual para pasos reales e imaginados, que comparten escala. Se elige en la config con el bloque `reward: {type: fake | success | remote}` (`build_reward_model`; `remote` usa `RewardModelClient` con `timeouts.reward_model_s`, 10 s por defecto); sin bloque, `FakeRewardModel`.
 
 El `RewardScorer` existe para aislar la regla **"una llamada a `score` por paso del loop"**: junta las transiciones de todos los ambientes (o de todas las secuencias de `simulate`) en un solo batch y reparte las recompensas de vuelta. `Core.step`/`Core.simulate` le pasan los items y reciben la lista de recompensas; no hablan con el Reward Model directamente.
 

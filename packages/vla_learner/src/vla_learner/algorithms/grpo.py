@@ -14,7 +14,7 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
-from vla_learner.algorithms.advantages import GroupRelativeAdvantage
+from vla_learner.algorithms.advantages import AdvantageEstimator
 from vla_learner.algorithms.base import Algorithm
 from vla_learner.algorithms.ppo import clipped_surrogate
 from vla_learner.algorithms.reference import ReferencePolicy
@@ -41,7 +41,7 @@ class GRPO(Algorithm):
     def __init__(
         self,
         config: GRPOConfig,
-        advantage_estimator: GroupRelativeAdvantage,
+        advantage_estimator: AdvantageEstimator,
         reference: ReferencePolicy | None = None,
     ) -> None:
         if config.kl_coef > 0 and reference is None:

@@ -15,6 +15,7 @@ from __future__ import annotations
 import numpy as np
 
 from vla_common import Action, ActionChunk, Observation, StepResult, Transition
+from vla_common.world_model import LatentState
 
 # Un ``env_id`` reservado para forzar un error y probar el sobre ``{ok: False}``.
 BOOM = "boom"
@@ -102,6 +103,34 @@ class StaticCoreBackend:
                 for _ in secuencia
             ]
             salida.append(pasos)
+        return salida
+
+    def simulate_step(
+        self,
+        observations: list[Observation],
+        latents: list[LatentState | None],
+        actions: list[ActionChunk],
+        with_reward: bool,
+    ) -> list[tuple[StepResult, LatentState]]:
+        """Eco de transporte: el latente siguiente cuenta los pasos en ``values``."""
+        salida: list[tuple[StepResult, LatentState]] = []
+        for obs, latente in zip(observations, latents, strict=True):
+            previos = 0.0 if latente is None else float(latente.values[0])
+            paso = StepResult(
+                observation=obs,
+                reward=0.5 if with_reward else None,
+                terminated=False,
+                truncated=False,
+                info={"source": "world_model"},
+            )
+            salida.append(
+                (
+                    paso,
+                    LatentState(
+                        values=np.array([previos + 1.0], np.float32), info={"type": "static"}
+                    ),
+                )
+            )
         return salida
 
     def sample_supervised(

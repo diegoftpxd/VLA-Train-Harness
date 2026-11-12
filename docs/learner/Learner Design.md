@@ -329,6 +329,16 @@ Primer adaptador de un modelo real (implementado a pedido; antes estaba fuera de
 - **Tokenizer.** El de PaliGemma (`google/paligemma-3b-pt-224`, configurable con `policy.tokenizer`, que acepta también una ruta local). Lo carga `_LeRobotPi0Model` antes de los pesos, para fallar rápido. Es un repo de HF con **acceso restringido**: si no hay sesión, `load_paligemma_tokenizer` lanza un error que explica qué hacer, en vez de caer al placeholder de los tests (sin el tokenizer real, π0 no ve la instrucción). `Pi0Processor` replica el pipeline de LeRobot: la instrucción termina en `"\n"` (`Pi0NewLineProcessor`) y se rellena a la derecha hasta `tokenizer_max_length` (48, de la config de π0).
 - **Dependencias.** `lerobot` y `transformers` van en el grupo opcional `pi0` y se importan solo en `from_pretrained`. Se registra como `policy: {type: pi0}`. Config de ejemplo: `configs/pi0_pusht_bc.yaml`, servido por `configs/core/pi0_pusht.yaml` (ver `docs/dataset/Pi0 E2E Plan.md`).
 
+### Adaptador `LastR1Policy`
+
+LaST-R1 (Qwen3-VL-4B que razona en un espacio latente antes de actuar) en `policy/adapters/last_r1.py`; diseño completo en `docs/learner/LaST-R1 Implementation Plan.md`.
+
+- **Capacidades:** `LOG_PROB`, `ENTROPY` y `VALUE`. `chunk_size = 8`, `action_dim = 7`. `log π = Σ log p(tokens) + log p(grupo de corte) − Σ‖z_old − z_θ‖²/2σ²`, que reproduce las razones de LAPO.
+- **`LOG_PROB_NEEDS_EXTRAS = True`:** la acción ejecutada no determina la muestra (latentes, corte y gripper binarizado). `act` guarda `action_tokens`, `latents` y `latent_group` en `extras`, y `evaluate_actions` los exige (POL-09).
+- **Contrato del modelo envuelto** (`LastR1Model`): `latent_rollout`, `action_logits`, `teacher_forced`, `value`, `config_dict`. Lo cumplen el Qwen real (`last_r1_qwen.py`, extra `last-r1`, venv `.venv-last`) y `TinyLastR1Model` (`testing/fake_last_r1.py`) para los tests en CPU.
+- **Persistencia:** `save_pretrained` guarda la config, las estadísticas y el estado entrenable (en el Qwen real, solo LoRA y la cabeza de valor; la base se recarga desde `source`).
+- Se registra como `policy: {type: last_r1, pretrained, lora, ...}` y `{type: last_r1_tiny}`.
+
 ### `ObservationProcessor`
 
 Convierte observaciones del formato común al formato del modelo. Es propio de cada modelo: tamaño de imagen, normalización de píxeles, tokenizador de la instrucción, qué cámaras usa. También es aquí donde se normaliza la propiocepción, si el modelo la usa.
@@ -549,7 +559,15 @@ class GroupRelativeAdvantage(AdvantageEstimator):
 class MonteCarloReturn(AdvantageEstimator):
     def __init__(self, gamma: float = 0.99): ...
     # returns = suma descontada por episodio; advantages = returns - old_values (si hay)
+
+class EpisodeOutcomeAdvantage(AdvantageEstimator):   # advantage: {type: group_outcome}
+    def __init__(self, normalize_std: bool = True): ...
+    # GRPO por episodios (LaST-R1): R = suma de recompensas del episodio; se normaliza
+    # sobre los EPISODIOS de su grupo (no sobre filas) y se repite en todas sus filas.
+    # Grupo degenerado → 0. Un episodio con filas de dos grupos es error.
 ```
+
+`GroupRelativeAdvantage` normaliza la recompensa **de cada fila**: sirve para grupos de un solo paso (bandit), pero con recompensa de éxito al final de un episodio largo castiga los pasos intermedios. Para episodios completos se usa `EpisodeOutcomeAdvantage`. `GRPO` acepta cualquier `AdvantageEstimator`.
 
 Los estimadores agrupan las filas por `episode_ids` y las ordenan por `step_ids` antes de calcular, y devuelven el resultado en el orden original. Como el `RolloutBatch` solo guarda `V(s_t)` en `old_values`, el bootstrap del último paso de un episodio truncado usa `V(s_t)` de ese paso como aproximación de `V(s_{t+1})`; cuando la Fase 5 recolecte y guarde un valor de bootstrap propio del estado siguiente, GAE lo usará en su lugar.
 
@@ -623,6 +641,23 @@ class WorldModelRolloutSource(DataSource):
     # retorno de la secuencia y su acción acreditada es la del primer chunk
     # (vista de bandit contextual para GRPO); group_ids = índice del start.
 
+class EnvEpisodeSource(DataSource):        # data: {type: env_episodes}
+    def __init__(self, collector: RolloutCollector, env_ids: list[str], group_size: int,
+                 starts: StartRotation, max_chunks: int): ...
+    # env_ids en grupos de group_size; cada grupo corre un episodio ENTERO desde su
+    # (task, seed). Una fila por chunk.
+
+class WorldModelEpisodeSource(DataSource):  # data: {type: world_model_episodes}
+    def __init__(self, collector: RolloutCollector, env_ids: list[str], group_size: int,
+                 num_starts: int, starts: StartRotation, max_chunks: int): ...
+    # num_starts inicios reales (reset en env_ids) y group_size secuencias por inicio,
+    # conducidas en lazo cerrado sobre el WorldModel (collect_world_model_episodes).
+
+class StartRotation:                        # data.tasks, data.seeds ({start, count} o lista)
+    def __init__(self, tasks=None, seeds=None, shuffle_seed: int = 0): ...
+    def next(self, n: int) -> list[tuple[str | None, int | None]]: ...
+    # recorre tasks × seeds barajado; en LIBERO la semilla fija init_states[seed % N]
+
 class MixedSource(DataSource):
     def __init__(self, sources: list[DataSource], weights: list[float]): ...
     # todas las fuentes deben tener el mismo batch_type
@@ -653,7 +688,19 @@ class RolloutCollector:
     @torch.no_grad()
     def collect_world_model(self, policy: VLAPolicy, starts: list, sequences_per_start: int,
                             horizon: int) -> RolloutBatch:
-        # genera secuencias candidatas con act → simulate → arma grupos
+        # genera secuencias candidatas con act → simulate → arma grupos (lazo abierto)
+
+    @torch.no_grad()
+    def collect_env_episodes(self, policy, env_ids, starts, group_size, max_chunks) -> RolloutBatch:
+        # reset por grupo con su (task, seed) → act/step hasta que TODOS terminan; sin reinicios
+
+    @torch.no_grad()
+    def collect_world_model_episodes(self, policy, env_ids, starts, group_size, max_chunks,
+                                     batch_id=0) -> RolloutBatch:
+        # el lazo LIBERO → VLA → WorldModel: reset real por inicio → group_size secuencias;
+        # cada paso: act sobre la observación de cada secuencia (real, luego imaginada) →
+        # Core.simulate_step (un chunk en el WM, recompensa) → latente de vuelta. Hasta
+        # terminar/truncar o max_chunks. Todas las secuencias avanzan en un mismo batch.
 ```
 
 Pone la política en modo `eval()` mientras recolecta y la devuelve a `train()` al terminar. Como `act` ya devuelve unidades reales, la conversión a `ActionChunk` es solo un cambio de formato.

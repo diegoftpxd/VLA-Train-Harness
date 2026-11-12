@@ -87,8 +87,44 @@ class WorldModel(ABC):
         termina o trunca el episodio. Valida las acciones con
         ``check_action_sequences`` antes de predecir y no modifica ``latent``."""
 
+    def rollout_step(
+        self, latents: list[LatentState], chunks: list[ActionChunk]
+    ) -> list[tuple[StepResult, LatentState]]:
+        """**Lazo cerrado:** avanza un chunk desde cada latente y devuelve el paso
+        predicho (``reward=None``) y el latente desde donde seguir.
+
+        A diferencia de ``rollout`` (un inicio, secuencias decididas de antemano),
+        cada latente es una secuencia distinta: el Learner decide el chunk
+        siguiente mirando la observación imaginada. El latente devuelto lleva el
+        contexto del modelo y el contador de pasos, así que encadenar
+        ``rollout_step`` equivale a ``rollout`` de la secuencia completa (WM-14). Un
+        latente cuyo paso ya terminó o truncó el episodio (``info["done"]``) es un
+        error (WM-16). Valida las acciones como ``rollout``.
+        """
+        raise NotImplementedError(f"{type(self).__name__} no implementa rollout_step")
+
     def close(self) -> None:  # noqa: B027  (no-op por defecto; los modelos con GPU lo redefinen)
         """Libera recursos (GPU, videos abiertos). Idempotente."""
+
+
+def check_step_latents(
+    latents: list[LatentState], chunks: list[ActionChunk], action_dim: int
+) -> None:
+    """Regla de entrada de ``rollout_step``: un chunk válido por latente y ningún
+    latente de un episodio ya terminado."""
+    if len(latents) != len(chunks):
+        raise ValueError(f"{len(latents)} latentes y {len(chunks)} chunks")
+    if not latents:
+        raise ValueError("rollout_step sin latentes")
+    for i, (latent, chunk) in enumerate(zip(latents, chunks, strict=True)):
+        if latent.info.get("done"):
+            raise ValueError(
+                f"el latente {i} es de un episodio terminado; hace falta un inicio nuevo"
+            )
+        try:
+            check_action_chunk(chunk, action_dim)
+        except ValueError as error:
+            raise ValueError(f"chunk {i}: {error}") from error
 
 
 def check_action_sequences(action_sequences: list[list[ActionChunk]], action_dim: int) -> None:
@@ -162,6 +198,12 @@ def handle_world_model(request: dict[str, Any], model: WorldModel) -> dict[str, 
         ]
         predichos = model.rollout(latent_from_wire(request["latent"]), secuencias)
         return {"sequences": [[wire.step_result_to_wire(r) for r in seq] for seq in predichos]}
+    if call == "rollout_step":
+        pasos = model.rollout_step(
+            [latent_from_wire(d) for d in request["latents"]],
+            [wire.action_chunk_from_wire(c) for c in request["chunks"]],
+        )
+        return {"results": [[wire.step_result_to_wire(r), latent_to_wire(lat)] for r, lat in pasos]}
     if call == "close":
         model.close()
         return {}

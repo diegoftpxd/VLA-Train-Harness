@@ -79,3 +79,12 @@ def test_cfg04_libero_se_construye() -> None:
     # Ambientes en procesos aparte (extra `libero`, cluster): solo se arma el registro.
     with _servir("libero.yaml"):
         pass
+
+
+def test_cfg_last_r1_wm_se_construye() -> None:
+    # Ambiente y world model en procesos aparte (cluster): se verifica que el YAML
+    # arma el Core con la recompensa de éxito de LaST-R1.
+    with _servir("last_r1_wm.yaml"):
+        pass
+    config = yaml.safe_load((CONFIGS / "last_r1_wm.yaml").read_text(encoding="utf-8"))
+    assert config["reward"] == {"type": "success", "coef": 5.0}

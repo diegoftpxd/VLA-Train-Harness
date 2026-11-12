@@ -31,6 +31,7 @@ from vla_common.world_model import (
     WorldModel,
     WorldModelSpec,
     check_action_sequences,
+    check_step_latents,
 )
 
 BOUND = 1.0
@@ -96,6 +97,28 @@ class ReachWorldModel(WorldModel):
         return [
             self._imaginar(latent, secuencia, instruction, inicio) for secuencia in action_sequences
         ]
+
+    def rollout_step(
+        self, latents: list[LatentState], chunks: list[ActionChunk]
+    ) -> list[tuple[StepResult, LatentState]]:
+        check_step_latents(latents, chunks, self._spec.action_dim)
+        salida: list[tuple[StepResult, LatentState]] = []
+        for latent, chunk in zip(latents, chunks, strict=True):
+            if latent.info.get("type", TYPE) != TYPE:
+                raise ValueError(f"latente de otro modelo: {latent.info.get('type')!r}")
+            instruction = str(latent.info.get("instruction", TASK))
+            (paso,) = self._imaginar(latent, [chunk], instruction, int(latent.info.get("step", 0)))
+            siguiente = LatentState(
+                values=np.asarray(paso.observation.proprio, dtype=np.float32).copy(),
+                info={
+                    "type": TYPE,
+                    "step": int(paso.info["wm_steps"]),
+                    "instruction": instruction,
+                    "done": bool(paso.terminated or paso.truncated),
+                },
+            )
+            salida.append((paso, siguiente))
+        return salida
 
     def _imaginar(
         self, latent: LatentState, secuencia: list[ActionChunk], instruction: str, inicio: int

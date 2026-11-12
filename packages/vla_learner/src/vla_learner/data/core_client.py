@@ -15,6 +15,7 @@ import zmq
 from vla_common import CoreInterface, wire
 from vla_common.serialization import decode, encode
 from vla_common.types import ActionChunk, Observation, StepResult, Transition
+from vla_common.world_model import LatentState, latent_from_wire, latent_to_wire
 
 # El contrato de Core vive en ``vla_common`` (``CoreInterface``); se mantiene el
 # nombre ``CoreClientProtocol`` como alias para el código del Learner que ya lo usa.
@@ -92,6 +93,26 @@ class CoreClient:
             }
         )
         return [[wire.step_result_from_wire(r) for r in seq] for seq in response["sequences"]]
+
+    def simulate_step(
+        self,
+        observations: list[Observation],
+        latents: list[LatentState | None],
+        actions: list[ActionChunk],
+        with_reward: bool,
+    ) -> list[tuple[StepResult, LatentState]]:
+        response = self._rpc(
+            {
+                "call": "simulate_step",
+                "observations": [wire.observation_to_wire(o) for o in observations],
+                "latents": [None if lat is None else latent_to_wire(lat) for lat in latents],
+                "actions": [wire.action_chunk_to_wire(c) for c in actions],
+                "with_reward": with_reward,
+            }
+        )
+        return [
+            (wire.step_result_from_wire(r), latent_from_wire(lat)) for r, lat in response["results"]
+        ]
 
     def sample_supervised(
         self,

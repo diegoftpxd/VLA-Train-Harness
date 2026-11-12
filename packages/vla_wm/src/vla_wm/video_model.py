@@ -40,6 +40,7 @@ from vla_common.world_model import (
     WorldModel,
     WorldModelSpec,
     check_action_sequences,
+    check_step_latents,
 )
 from vla_wm.actions import ActionAdapter
 from vla_wm.observations import MissingCameras, ObservationCodec
@@ -225,10 +226,66 @@ class VideoWorldModel(WorldModel):
                     self.recorder.finish(i, "open")
         return salida
 
+    def rollout_step(
+        self, latents: list[LatentState], chunks: list[ActionChunk]
+    ) -> list[tuple[StepResult, LatentState]]:
+        """Un chunk desde cada latente, en lotes de ``max_batch`` (por instrucción,
+        porque el ``SuccessDetector`` la recibe por lote). El latente devuelto
+        guarda el contexto avanzado, el contador de pasos y lo del inicio
+        (cámaras ``hold`` y ``proprio``), así que encadenar pasos equivale a
+        ``rollout`` salvo por el ruido del modelo. No graba video (``recorder``):
+        el lazo cerrado no tiene una secuencia por llamada."""
+        check_step_latents(latents, chunks, self._spec.action_dim)
+        for latent in latents:
+            if latent.info.get("type") != self.TYPE:
+                raise ValueError(f"latente de otro modelo: {latent.info.get('type')!r}")
+        llamada = self._llamadas
+        self._llamadas += 1
+        self._rng = np.random.default_rng(self._seed + llamada)
+
+        estados = [
+            SequenceState(context=self._contexto(lat), step=int(lat.info.get("step", 0)))
+            for lat in latents
+        ]
+        exitos = [False] * len(latents)
+        por_instruccion: dict[str, list[int]] = {}
+        for i, latent in enumerate(latents):
+            por_instruccion.setdefault(str(latent.info.get("instruction", "")), []).append(i)
+        for instruccion, indices in por_instruccion.items():
+            for a in range(0, len(indices), self.max_batch):
+                lote = indices[a : a + self.max_batch]
+                resultado = self._imaginar_chunk(
+                    [chunks[i] for i in lote],
+                    [estados[i] for i in lote],
+                    lote,
+                    instruccion,
+                    record=False,
+                )
+                for i, exito in zip(lote, resultado, strict=True):
+                    exitos[i] = exito
+        salida: list[tuple[StepResult, LatentState]] = []
+        for latent, estado, exito in zip(latents, estados, exitos, strict=True):
+            paso = self._paso(estado, exito, latent)
+            salida.append((paso, self._latente_siguiente(latent, estado, paso)))
+        return salida
+
     def close(self) -> None:
         if self.recorder is not None:
             self.recorder.close()
         self._unload()
+
+    def _latente_siguiente(
+        self, latent: LatentState, estado: SequenceState, paso: StepResult
+    ) -> LatentState:
+        extras: dict[str, Array] = {
+            k: v for k, v in latent.extras.items() if not k.startswith(_CTX)
+        }
+        extras.update({f"{_CTX}{k}": v for k, v in estado.context.arrays.items()})
+        info: dict[str, Any] = {k: v for k, v in latent.info.items() if not k.startswith(_CTX)}
+        info.update({f"{_CTX}{k}": v for k, v in estado.context.meta.items()})
+        info["step"] = estado.step
+        info["done"] = bool(paso.terminated or paso.truncated)
+        return LatentState(values=latent.values.copy(), extras=extras, info=info)
 
     # --- Interno -------------------------------------------------------------
 
@@ -248,6 +305,7 @@ class VideoWorldModel(WorldModel):
         estados: list[SequenceState],
         indices: list[int],
         instruction: str,
+        record: bool = True,
     ) -> list[bool]:
         """Avanza un chunk de cada secuencia del lote; devuelve si cada una tuvo éxito."""
         ancho = self._spec.native_chunk
@@ -288,7 +346,7 @@ class VideoWorldModel(WorldModel):
                 for f in range(validos):
                     estado.step += 1
                     usados += 1
-                    if self.recorder is not None:
+                    if record and self.recorder is not None:
                         self.recorder.add(indices[j], cuadros[b, f])
                     if exitosos[b, f]:
                         exito[j] = cortado[j] = True

@@ -18,6 +18,7 @@ from typing import Any
 
 from vla_common import CoreInterface
 from vla_core.environments import EnvironmentClient, EnvironmentRegistry
+from vla_core.reward import RewardModel, RewardModelClient, SuccessRewardModel
 from vla_core.server import CoreServer
 from vla_core.testing.static_backend import StaticCoreBackend
 from vla_core.world_model import WorldModelClient
@@ -29,7 +30,9 @@ ENVIRONMENT_RETRIES = 1
 WORLD_MODEL_TIMEOUT_S = 10.0
 WORLD_MODEL_RETRIES = 1
 
-_CLAVES_TIMEOUTS = {"environment_s", "world_model_s", "retries"}
+REWARD_MODEL_TIMEOUT_S = 10.0
+
+_CLAVES_TIMEOUTS = {"environment_s", "world_model_s", "reward_model_s", "retries"}
 _CLAVES_WORLD_MODEL = {"address"}
 
 
@@ -66,6 +69,39 @@ def build_world_model_client(
     )
 
 
+def build_reward_model(
+    config: dict[str, Any], timeouts: dict[str, Any] | None = None
+) -> RewardModel | None:
+    """Reward Model del bloque ``reward`` (``None`` = el ``FakeRewardModel``).
+
+    - ``{type: fake}``: la recompensa de prueba de ``reach`` (distancia a la meta).
+    - ``{type: success, coef: 5.0, failure: 0.0}``: ``SuccessRewardModel``, la de
+      LaST-R1 y GRPO por episodios en LIBERO.
+    - ``{type: remote, address}``: un proceso Reward Model por ZeroMQ.
+    """
+    datos = dict(config)
+    tipo = datos.pop("type", "fake")
+    if tipo == "fake":
+        if datos:
+            raise ValueError(f"`reward` fake no acepta opciones: {sorted(datos)}")
+        return None
+    if tipo == "success":
+        desconocidas = sorted(set(datos) - {"coef", "failure"})
+        if desconocidas:
+            raise ValueError(f"claves desconocidas en `reward`: {desconocidas}")
+        return SuccessRewardModel(**datos)
+    if tipo == "remote":
+        if set(datos) != {"address"}:
+            raise ValueError("`reward` remote necesita solo `address`")
+        timeouts = _check_timeouts(timeouts)
+        return RewardModelClient(
+            str(datos["address"]),
+            timeout_s=float(timeouts.get("reward_model_s", REWARD_MODEL_TIMEOUT_S)),
+            retries=int(timeouts.get("retries", 1)),
+        )
+    raise ValueError(f"tipo de `reward` desconocido: {tipo!r} (fake, success o remote)")
+
+
 def build_environments(
     entries: list[dict[str, Any]], timeouts: dict[str, Any] | None = None
 ) -> EnvironmentRegistry:
@@ -97,11 +133,14 @@ def _build_backend(
     environments_config: list[dict[str, Any]] | None = None,
     timeouts: dict[str, Any] | None = None,
     world_model_config: dict[str, Any] | None = None,
+    reward_config: dict[str, Any] | None = None,
 ) -> CoreInterface:
     tipo = config.get("type", "static")
     if tipo == "static":
         if world_model_config is not None:
             raise ValueError("el bloque `world_model` necesita el backend `fake`")
+        if reward_config is not None:
+            raise ValueError("el bloque `reward` necesita el backend `fake`")
         return StaticCoreBackend()
     if tipo == "fake":
         # Gateway Core real con componentes fake en memoria, salvo lo que la
@@ -128,6 +167,9 @@ def _build_backend(
             dataset=dataset,
             environments=environments,
             world_model=world_model,
+            reward_model=(
+                build_reward_model(reward_config, timeouts) if reward_config is not None else None
+            ),
         )
     raise ValueError(
         f"Backend de Core desconocido: {tipo!r}. El gateway con componentes reales "
@@ -142,6 +184,7 @@ def build_core(config: dict[str, Any]) -> CoreServer:
         config.get("environments"),
         _check_timeouts(config.get("timeouts")),
         config.get("world_model"),
+        config.get("reward"),
     )
     address = config.get("server", {}).get("address", "tcp://127.0.0.1:5555")
     return CoreServer(backend, address)

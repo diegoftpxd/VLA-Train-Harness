@@ -16,7 +16,12 @@ from typing import Any
 import numpy as np
 import torch
 
-from vla_learner.algorithms.advantages import GAE, GroupRelativeAdvantage, MonteCarloReturn
+from vla_learner.algorithms.advantages import (
+    GAE,
+    EpisodeOutcomeAdvantage,
+    GroupRelativeAdvantage,
+    MonteCarloReturn,
+)
 from vla_learner.algorithms.bc import BehaviorCloning
 from vla_learner.algorithms.grpo import GRPO, GRPOConfig
 from vla_learner.algorithms.ppo import PPO, PPOConfig
@@ -25,9 +30,12 @@ from vla_learner.data.collector import RolloutCollector
 from vla_learner.data.core_client import CoreClient, CoreClientProtocol
 from vla_learner.data.sources import (
     DataSource,
+    EnvEpisodeSource,
     EnvRolloutSource,
     MixedSource,
+    StartRotation,
     SupervisedSource,
+    WorldModelEpisodeSource,
     WorldModelRolloutSource,
 )
 from vla_learner.infra.checkpoint import CheckpointManager
@@ -249,6 +257,66 @@ def _build_pi0(
     return policy
 
 
+@Registry.register("policy", "last_r1")
+def _build_last_r1(
+    pretrained: str,
+    unnorm_key: str = "libero",
+    camera: str | None = None,
+    torch_dtype: str = "bfloat16",
+    device: str | None = None,
+    temperature: float = 1.6,
+    sigma_latent: float = 10.0,
+    lora: dict | None = None,
+    gradient_checkpointing: bool = True,
+    attn_implementation: str = "sdpa",
+    freeze: dict | None = None,
+) -> Any:
+    """LaST-R1 (``docs/learner/LaST-R1 Implementation Plan.md``). ``pretrained`` es un
+    checkpoint original (id de HF o ruta; necesita el extra ``last_r1``) o uno
+    guardado por el harness. Con ``lora`` se entrena solo LoRA y la cabeza de valor."""
+    from vla_learner.policy.adapters.last_r1 import (  # noqa: PLC0415
+        ADAPTER_FILE,
+        DEFAULT_CAMERA,
+        LastR1Policy,
+    )
+
+    opciones: dict[str, Any] = {"temperature": temperature, "sigma_latent": sigma_latent}
+    if (Path(pretrained) / ADAPTER_FILE).exists():
+        policy = LastR1Policy.from_pretrained(pretrained, **opciones)
+    else:
+        from vla_learner.policy.adapters.last_r1_qwen import (  # noqa: PLC0415
+            load_original_last_r1,
+        )
+
+        policy = load_original_last_r1(
+            pretrained,
+            unnorm_key=unnorm_key,
+            camera=camera or DEFAULT_CAMERA,
+            torch_dtype=getattr(torch, torch_dtype),
+            device=device,
+            lora=lora,
+            gradient_checkpointing=gradient_checkpointing,
+            attn_implementation=attn_implementation,
+            **opciones,
+        )
+    if freeze and freeze.get("trainable"):
+        policy.freeze_except(list(freeze["trainable"]))
+    return policy
+
+
+@Registry.register("policy", "last_r1_tiny")
+def _build_last_r1_tiny(
+    seed: int = 0, scale: float = 5.0, temperature: float = 1.6, hidden_size: int = 16
+) -> Any:
+    """LaST-R1 diminuto en CPU (``testing/fake_last_r1.py``), para los configs de
+    prueba y la E2E local del lazo GRPO."""
+    from vla_learner.testing.fake_last_r1 import make_tiny_last_r1  # noqa: PLC0415
+
+    return make_tiny_last_r1(
+        seed=seed, scale=scale, temperature=temperature, hidden_size=hidden_size
+    )
+
+
 @Registry.register("advantage", "gae")
 def _build_gae(gamma: float = 0.99, lam: float = 0.95) -> GAE:
     return GAE(gamma=gamma, lam=lam)
@@ -257,6 +325,11 @@ def _build_gae(gamma: float = 0.99, lam: float = 0.95) -> GAE:
 @Registry.register("advantage", "group_relative")
 def _build_group_relative(normalize_std: bool = True) -> GroupRelativeAdvantage:
     return GroupRelativeAdvantage(normalize_std=normalize_std)
+
+
+@Registry.register("advantage", "group_outcome")
+def _build_group_outcome(normalize_std: bool = True) -> EpisodeOutcomeAdvantage:
+    return EpisodeOutcomeAdvantage(normalize_std=normalize_std)
 
 
 @Registry.register("advantage", "monte_carlo")
@@ -295,6 +368,18 @@ def _build_client(core: dict) -> CoreClientProtocol:
     raise ValueError(f"Tipo de core desconocido: {tipo!r}")
 
 
+def _start_rotation(data: dict) -> StartRotation:
+    """``data.tasks`` (lista o ``null``) y ``data.seeds`` (lista o ``{start, count}``)."""
+    crudo = data.get("seeds")
+    semillas: list[int | None] | None
+    if isinstance(crudo, dict):
+        inicio = int(crudo.get("start", 0))
+        semillas = list(range(inicio, inicio + int(crudo["count"])))
+    else:
+        semillas = None if crudo is None else [None if v is None else int(v) for v in crudo]
+    return StartRotation(data.get("tasks"), semillas, int(data.get("shuffle_seed", 0)))
+
+
 def _build_data_source(data: dict, client: CoreClientProtocol, policy) -> DataSource:
     tipo = data["type"]
     if tipo == "supervised":
@@ -318,6 +403,24 @@ def _build_data_source(data: dict, client: CoreClientProtocol, policy) -> DataSo
             data["sequences_per_start"],
             data["horizon"],
             data.get("num_starts", 1),
+        )
+    if tipo in ("env_episodes", "world_model_episodes"):
+        rotacion = _start_rotation(data)
+        if tipo == "env_episodes":
+            return EnvEpisodeSource(
+                RolloutCollector(client),
+                list(data["env_ids"]),
+                int(data["group_size"]),
+                rotacion,
+                int(data["max_chunks"]),
+            )
+        return WorldModelEpisodeSource(
+            RolloutCollector(client),
+            list(data["env_ids"]),
+            int(data["group_size"]),
+            int(data.get("num_starts", 1)),
+            rotacion,
+            int(data["max_chunks"]),
         )
     if tipo == "mixed":
         fuentes = [_build_data_source(s, client, policy) for s in data["sources"]]

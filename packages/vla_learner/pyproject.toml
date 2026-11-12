@@ -32,6 +32,14 @@ pi0 = [
     "transformers @ git+https://github.com/huggingface/transformers.git@fix/lerobot_openpi",
     "scipy>=1.10.1,<1.15",
 ]
+last-r1 = [
+    "accelerate>=1.0",
+    "huggingface-hub>=0.34",
+    "peft>=0.17",
+    "pillow>=10.0",
+    "safetensors>=0.4",
+    "transformers>=4.57,<4.58",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -49,9 +57,14 @@ allow-direct-references = true
 # incompatibles de transformers: no pueden convivir en el mismo entorno. Se
 # declaran como extras en conflicto para que uv resuelva cada uno por separado
 # (instalás uno u otro con `uv sync --extra openvla` o `--extra pi0`).
+# last_r1 (Qwen3-VL, transformers>=4.57) choca con los dos anteriores y con el
+# extra `wan` de vla-wm (fork de DiffSynth): corre en su propio venv (.venv-last).
 [tool.uv]
 conflicts = [
     [{ extra = "openvla" }, { extra = "pi0" }],
+    [{ extra = "last-r1" }, { extra = "openvla" }],
+    [{ extra = "last-r1" }, { extra = "pi0" }],
+    [{ extra = "last-r1" }, { package = "vla-wm", extra = "wan" }],
 ]
 
 [tool.uv.sources]

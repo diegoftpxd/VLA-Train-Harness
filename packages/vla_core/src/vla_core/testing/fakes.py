@@ -24,7 +24,7 @@ from vla_common.environment import (
     resolve_task,
 )
 from vla_common.types import Action, ActionChunk, Observation, StepResult
-from vla_common.world_model import WorldModelSpec, check_action_sequences
+from vla_common.world_model import WorldModelSpec, check_action_sequences, check_step_latents
 from vla_core.core import Core
 from vla_core.dataset import AppendableDataset, Dataset
 from vla_core.environments import EnvironmentRegistry
@@ -186,6 +186,57 @@ class FakeWorldModel(WorldModel):
                 if reached or truncated:
                     break
             salida.append(pasos)
+        return salida
+
+    def rollout_step(
+        self, latents: list[LatentState], chunks: list[ActionChunk]
+    ) -> list[tuple[StepResult, LatentState]]:
+        """Lazo cerrado: el latente lleva ``[pos, goal]`` y en ``info`` cuántos chunks
+        y acciones van, así que encadenar pasos equivale a ``rollout``."""
+        check_step_latents(latents, chunks, self._spec.action_dim)
+        salida: list[tuple[StepResult, LatentState]] = []
+        for latent, chunk in zip(latents, chunks, strict=True):
+            if latent.info.get("type", "fake") != "fake":
+                raise ValueError(f"latente de otro modelo: {latent.info.get('type')!r}")
+            instruction = latent.info.get("instruction", TASK)
+            pos = latent.values[:2].astype(np.float32).copy()
+            goal = latent.values[2:4].astype(np.float32).copy()
+            steps = int(latent.info.get("chunks", 0))
+            acciones = int(latent.info.get("step", 0))
+            reached = False
+            for action in chunk:
+                pos = np.clip(
+                    pos + np.asarray(action.values, dtype=np.float32), -BOUND, BOUND
+                ).astype(np.float32)
+                acciones += 1
+                if self._always_success or float(np.linalg.norm(pos - goal)) <= THRESHOLD:
+                    reached = True
+                    break
+            steps += 1
+            truncated = (not reached) and steps >= self._max_steps
+            paso = StepResult(
+                observation=_observation(pos, goal, instruction),
+                reward=None,
+                terminated=reached,
+                truncated=truncated,
+                info={
+                    "success": reached,
+                    "wm_steps": acciones,
+                    "proprio_predicted": True,
+                    "distance": float(np.linalg.norm(pos - goal)),
+                },
+            )
+            siguiente = LatentState(
+                values=np.concatenate([pos, goal]).astype(np.float32),
+                info={
+                    "type": "fake",
+                    "step": acciones,
+                    "chunks": steps,
+                    "instruction": instruction,
+                    "done": reached or truncated,
+                },
+            )
+            salida.append((paso, siguiente))
         return salida
 
 
@@ -367,6 +418,7 @@ def make_fake_core(
     dataset: Dataset | None = None,
     environments: EnvironmentRegistry | None = None,
     world_model: WorldModel | None = None,
+    reward_model: RewardModel | None = None,
 ) -> Core:
     """Arma un ``Core`` con todos los componentes fake en memoria.
 
@@ -376,12 +428,13 @@ def make_fake_core(
     clientes a procesos ``vla-env``); si es ``None``, cualquier ``env_id``
     obtiene un ``FakeEnvironment`` al vuelo. ``world_model`` permite inyectar otro
     WorldModel (un cliente a ``vla-wm`` o un espía); si es ``None``, ``FakeWorldModel``.
+    ``reward_model`` reemplaza al ``FakeRewardModel`` (p. ej. ``SuccessRewardModel``).
     """
     return Core(
         environments=environments if environments is not None else FakeEnvironmentRegistry(),
         episodes=EpisodeManager(),
         store=InMemoryEpisodeStore(),
-        scorer=RewardScorer(FakeRewardModel()),
+        scorer=RewardScorer(reward_model if reward_model is not None else FakeRewardModel()),
         world_model=world_model if world_model is not None else FakeWorldModel(),
         dataset=dataset if dataset is not None else FakeDataset(demo_chunk_size=demo_chunk_size),
     )

@@ -13,7 +13,8 @@ from typing import Any
 import numpy as np
 
 from vla_common import Action, ActionChunk, Observation, StepResult, Transition
-from vla_learner.testing.toy_env import BOUND, ToyReachEnv, ToyWorldModel
+from vla_common.world_model import LatentState
+from vla_learner.testing.toy_env import BOUND, MAX_STEPS, ToyReachEnv, ToyWorldModel
 
 
 def _strip_reward(result: StepResult) -> StepResult:
@@ -113,6 +114,49 @@ class FakeCoreClient:
         if not with_reward:
             resultados = [[_strip_reward(r) for r in seq] for seq in resultados]
         return resultados
+
+    def simulate_step(
+        self,
+        observations: list[Observation],
+        latents: list[LatentState | None],
+        actions: list[ActionChunk],
+        with_reward: bool,
+    ) -> list[tuple[StepResult, LatentState]]:
+        """Lazo cerrado sobre el ``ToyWorldModel``: el latente guarda la posición,
+        la meta y cuántos chunks van (el límite de ``ToyReachEnv`` cuenta chunks)."""
+        self.calls.append(
+            (
+                "simulate_step",
+                {
+                    "observations": observations,
+                    "latents": latents,
+                    "actions": actions,
+                    "with_reward": with_reward,
+                },
+            )
+        )
+        salida: list[tuple[StepResult, LatentState]] = []
+        for obs, latente, chunk in zip(observations, latents, actions, strict=True):
+            if latente is None:
+                latente = LatentState(
+                    values=np.asarray(obs.proprio, dtype=np.float32).copy(),
+                    info={"type": "toy", "chunks": 0},
+                )
+            if latente.info.get("done"):
+                raise ValueError("simulate_step sobre una secuencia terminada")
+            env = ToyReachEnv()
+            env.pos = latente.values[:2].astype(np.float32).copy()
+            env.goal = latente.values[2:4].astype(np.float32).copy()
+            env.steps = int(latente.info.get("chunks", 0))
+            paso = env.step(chunk)
+            if not with_reward:
+                paso = _strip_reward(paso)
+            siguiente = LatentState(
+                values=np.concatenate([env.pos, env.goal]).astype(np.float32),
+                info={"type": "toy", "chunks": env.steps, "done": env.done, "max_steps": MAX_STEPS},
+            )
+            salida.append((paso, siguiente))
+        return salida
 
     def sample_supervised(
         self,

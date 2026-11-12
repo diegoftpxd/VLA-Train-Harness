@@ -22,6 +22,7 @@ import numpy as np
 import torch
 
 from vla_common import Action, ActionChunk, Observation
+from vla_common.world_model import LatentState
 from vla_learner.data.core_client import CoreClientProtocol
 from vla_learner.policy.interfaces import VLAPolicy
 from vla_learner.types import ModelInput, RolloutBatch
@@ -30,6 +31,33 @@ from vla_learner.types import ModelInput, RolloutBatch
 def _row_to_chunk(action_row: torch.Tensor) -> ActionChunk:
     valores = action_row.detach().cpu().numpy().astype(np.float32)
     return [Action(values=valores[h].copy()) for h in range(valores.shape[0])]
+
+
+def _fila(
+    inputs: ModelInput,
+    salida: Any,
+    i: int,
+    reward: float | None,
+    terminated: bool,
+    truncated: bool,
+    episode_id: str,
+    step_id: int,
+    group_id: int,
+) -> dict[str, Any]:
+    """Una fila del ``RolloutBatch`` para la fila ``i`` de un ``act`` batcheado."""
+    return {
+        "inputs": {k: v[i] for k, v in inputs.tensors.items()},
+        "action": salida.actions[i],
+        "old_log_prob": salida.log_probs[i],
+        "old_value": None if salida.values is None else salida.values[i],
+        "reward": float(reward or 0.0),
+        "terminated": bool(terminated),
+        "truncated": bool(truncated),
+        "episode_id": episode_id,
+        "step_id": step_id,
+        "group_id": group_id,
+        "extras": {k: v[i] for k, v in salida.extras.items()},
+    }
 
 
 class RolloutCollector:
@@ -138,6 +166,147 @@ class RolloutCollector:
                             "extras": {k: v[s] for k, v in extras_paso[0].items()},
                         }
                     )
+            return self._assemble(filas, source="world_model", use_groups=True)
+        finally:
+            if previo:
+                policy.train()
+
+    @torch.no_grad()
+    def collect_env_episodes(
+        self,
+        policy: VLAPolicy,
+        env_ids: list[str],
+        starts: list[tuple[str | None, int | None]],
+        group_size: int,
+        max_chunks: int,
+    ) -> RolloutBatch:
+        """GRPO por episodios en el ambiente real: cada grupo de ``group_size``
+        ambientes arranca de su ``(task, seed)`` (``starts[g]``) y corre su
+        episodio **entero**, sin reinicios a mitad. Una fila por chunk; todas las
+        filas de un episodio comparten ``episode_id`` y ``group_id``."""
+        if len(env_ids) != len(starts) * group_size:
+            raise ValueError(
+                f"hacen falta len(starts) × group_size = {len(starts) * group_size} ambientes; "
+                f"hay {len(env_ids)}"
+            )
+        previo = policy.training
+        policy.eval()
+        try:
+            observaciones: dict[str, Observation] = {}
+            episode_ids: dict[str, str] = {}
+            group_of: dict[str, int] = {}
+            for g, (task, seed) in enumerate(starts):
+                miembros = env_ids[g * group_size : (g + 1) * group_size]
+                for env_id, (ep, obs) in zip(
+                    miembros, self.client.reset(miembros, task, seed), strict=True
+                ):
+                    observaciones[env_id], episode_ids[env_id], group_of[env_id] = obs, ep, g
+            vivos = list(env_ids)
+            paso = 0
+            filas: list[dict[str, Any]] = []
+            while vivos and paso < max_chunks:
+                inputs = policy.processor([observaciones[e] for e in vivos])
+                salida = policy.act(inputs)
+                assert salida.log_probs is not None, "los rollouts exigen LOG_PROB"
+                chunks = [_row_to_chunk(salida.actions[i]) for i in range(len(vivos))]
+                resultados = self.client.step(vivos, chunks, with_reward=True)
+                siguen: list[str] = []
+                for i, env_id in enumerate(vivos):
+                    resultado = resultados[i]
+                    filas.append(
+                        _fila(
+                            inputs,
+                            salida,
+                            i,
+                            resultado.reward,
+                            resultado.terminated,
+                            resultado.truncated,
+                            episode_ids[env_id],
+                            paso,
+                            group_of[env_id],
+                        )
+                    )
+                    observaciones[env_id] = resultado.observation
+                    if not (resultado.terminated or resultado.truncated):
+                        siguen.append(env_id)
+                vivos = siguen
+                paso += 1
+            return self._assemble(filas, source="env", use_groups=True)
+        finally:
+            if previo:
+                policy.train()
+
+    @torch.no_grad()
+    def collect_world_model_episodes(
+        self,
+        policy: VLAPolicy,
+        env_ids: list[str],
+        starts: list[tuple[str | None, int | None]],
+        group_size: int,
+        max_chunks: int,
+        batch_id: int = 0,
+    ) -> RolloutBatch:
+        """**El lazo LIBERO → VLA → WorldModel.** Por cada inicio ``(task, seed)``:
+
+        1. pide a Core un ``reset`` del ambiente real (rotando entre ``env_ids``) y
+           toma su observación inicial;
+        2. lanza ``group_size`` secuencias desde ahí; en cada paso la política decide
+           el chunk mirando la observación de cada secuencia (real al empezar,
+           imaginada después);
+        3. Core avanza todas las secuencias vivas un chunk en el WorldModel
+           (``simulate_step``) y puntúa con el Reward Model; el latente vuelve acá.
+
+        Se repite 2–3 hasta que cada secuencia termina o trunca (o ``max_chunks``).
+        Todas las secuencias de todos los grupos avanzan juntas, para que ``act`` y
+        el WorldModel trabajen en batch. Una fila por chunk, como en el ambiente.
+        """
+        previo = policy.training
+        policy.eval()
+        try:
+            iniciales: list[Observation] = []
+            for g, (task, seed) in enumerate(starts):
+                env_id = env_ids[g % len(env_ids)]
+                ((_, obs),) = self.client.reset([env_id], task, seed)
+                iniciales.append(obs)
+            secuencias = [(g, s) for g in range(len(starts)) for s in range(group_size)]
+            observaciones = {k: iniciales[k[0]] for k in secuencias}
+            latentes: dict[tuple[int, int], LatentState | None] = dict.fromkeys(secuencias)
+            vivos = list(secuencias)
+            paso = 0
+            filas: list[dict[str, Any]] = []
+            while vivos and paso < max_chunks:
+                inputs = policy.processor([observaciones[k] for k in vivos])
+                salida = policy.act(inputs)
+                assert salida.log_probs is not None, "los rollouts exigen LOG_PROB"
+                chunks = [_row_to_chunk(salida.actions[i]) for i in range(len(vivos))]
+                resultados = self.client.simulate_step(
+                    [observaciones[k] for k in vivos],
+                    [latentes[k] for k in vivos],
+                    chunks,
+                    with_reward=True,
+                )
+                siguen: list[tuple[int, int]] = []
+                for i, k in enumerate(vivos):
+                    resultado, latente = resultados[i]
+                    filas.append(
+                        _fila(
+                            inputs,
+                            salida,
+                            i,
+                            resultado.reward,
+                            resultado.terminated,
+                            resultado.truncated,
+                            f"wm{batch_id}-g{k[0]}-s{k[1]}",
+                            paso,
+                            k[0],
+                        )
+                    )
+                    observaciones[k] = resultado.observation
+                    latentes[k] = latente
+                    if not (resultado.terminated or resultado.truncated):
+                        siguen.append(k)
+                vivos = siguen
+                paso += 1
             return self._assemble(filas, source="world_model", use_groups=True)
         finally:
             if previo:
