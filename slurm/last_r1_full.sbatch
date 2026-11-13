@@ -52,7 +52,7 @@
 #SBATCH --comment="VLA-Train-Harness: LaST-R1 completo (tests heavy, eval LIBERO, GRPO en el WM)"
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --mem=96gb
+#SBATCH --mem=72gb                       # ialab-low (hydra) admite como máximo 80 GB por nodo; pico medido ~25 GB (job 39441)
 #SBATCH --partition=ialab-high,ialab-low
 #SBATCH --qos=regular                     # ialab-high/low solo admiten regular (1 día, 4 jobs)
 #SBATCH --gres=gpu:2                      # GPU WM + GPU VLA (A40 o TITAN RTX)
