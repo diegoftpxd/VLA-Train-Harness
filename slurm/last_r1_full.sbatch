@@ -120,7 +120,9 @@ export PYTHONFAULTHANDLER=1            # traza de Python si un proceso muere por
 export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
 
 CORE_PY=(env UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-core" uv run --no-sync)
-ENV_PY=(env UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-env" uv run --no-sync)
+# vla-env necesita red: LIBERO baja sus assets a ~/.cache/libero/assets DEL NODO
+# (el home no es compartido; el job 39441 cayó en llaima por eso con HF offline).
+ENV_PY=(env HF_HUB_OFFLINE=0 UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-env" uv run --no-sync)
 WM_PY=(env CUDA_VISIBLE_DEVICES="${GPU_WM}" UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-wm" uv run --no-sync)
 VLA_PY=(env CUDA_VISIBLE_DEVICES="${GPU_VLA}" UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-last" uv run --no-sync)
 
@@ -216,7 +218,14 @@ if [[ "${SKIP_SYNC}" != "1" ]]; then
         UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-last" uv sync --package vla-learner --extra last-r1'
 fi
 stage meta meta
-export HF_HUB_OFFLINE=1   # desde acá, todo sale del caché
+# Assets de LIBERO una sola vez, antes de levantar varios vla-env en paralelo
+# (si no, todos bajarían a la vez a la misma carpeta).
+stage libero_assets "${ENV_PY[@]}" python -c "
+from vla_env.libero import ensure_libero_config
+ensure_libero_config()
+from libero.libero import get_assets_path
+print('assets de LIBERO en', get_assets_path())"
+export HF_HUB_OFFLINE=1   # desde acá los pesos salen del caché (ENV_PY lo pisa con 0)
 
 # --- Monitores ----------------------------------------------------------------------
 nvidia-smi --query-gpu=timestamp,index,name,memory.used,memory.total,utilization.gpu,temperature.gpu \

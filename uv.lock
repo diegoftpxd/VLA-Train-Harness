@@ -5091,6 +5091,7 @@ last-r1 = [
     { name = "peft" },
     { name = "pillow" },
     { name = "safetensors" },
+    { name = "torchvision" },
     { name = "transformers", version = "4.57.6", source = { registry = "https://pypi.org/simple" } },
 ]
 openvla = [
@@ -5127,6 +5128,7 @@ requires-dist = [
     { name = "timm", marker = "extra == 'openvla'", specifier = "==0.9.10" },
     { name = "tokenizers", marker = "extra == 'openvla'", specifier = "==0.19.1" },
     { name = "torch", specifier = ">=2.5", index = "https://download.pytorch.org/whl/cu124" },
+    { name = "torchvision", marker = "extra == 'last-r1'" },
     { name = "transformers", marker = "extra == 'last-r1'", specifier = ">=4.57,<4.58" },
     { name = "transformers", marker = "extra == 'openvla'", specifier = "==4.40.1" },
     { name = "transformers", marker = "extra == 'pi0'", git = "https://github.com/huggingface/transformers.git?rev=fix%2Flerobot_openpi" },

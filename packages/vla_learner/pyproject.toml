@@ -38,6 +38,7 @@ last-r1 = [
     "peft>=0.17",
     "pillow>=10.0",
     "safetensors>=0.4",
+    "torchvision",
     "transformers>=4.57,<4.58",
 ]
 

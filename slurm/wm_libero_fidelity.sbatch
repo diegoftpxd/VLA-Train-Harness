@@ -121,7 +121,8 @@ else
 fi
 CORE_PY=(env UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-core" uv run --no-sync)
 WM_PY=(env ${WM_CUDA_DEVICES:+CUDA_VISIBLE_DEVICES="${WM_CUDA_DEVICES}"} UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-wm" uv run --no-sync)
-ENV_PY=(env UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-env" uv run --no-sync)
+# vla-env con red: LIBERO baja sus assets a ~/.cache/libero/assets del nodo si faltan.
+ENV_PY=(env HF_HUB_OFFLINE=0 UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-env" uv run --no-sync)
 
 # --- 2. Checkpoint en el caché de HF; desde acá, sin red ------------------------
 echo ">> 2/5 Checkpoint de ${WM_CONFIG} en ${HF_HOME}"
