@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # LaST-R1 de punta a punta en un solo job, guardando todo lo necesario para depurar.
 #
-# Dos GPUs: la GPU "WM" (vla-wm Wan) y la GPU "VLA" (LaST-R1). Los vla-env de
+# Una A40 (48 GB) compartida: la GPU "WM" (vla-wm Wan, ~15 GiB) y la GPU "VLA"
+# (LaST-R1 con LoRA, ~12 GiB) son la misma; pico estimado ~33 GiB con la
+# fidelidad en paralelo. Con dos GPUs (--gres=gpu:2) se reparten solas. Los vla-env de
 # LIBERO renderizan con EGL en la GPU por defecto (no se les toca CUDA_VISIBLE_DEVICES).
 # Etapas (cada una con su log; una falla se registra y se sigue con la próxima):
 #
@@ -38,11 +40,9 @@
 #   SKIP_SYNC=1: los venvs se instalan en el nodo de login (los nodos de cómputo
 #   no tienen cmake, ver CLAUDE.md); con SKIP_SYNC=0 se sincronizan acá.
 #
-# Cola: QOS regular (1 día, 4 jobs por usuario) en ialab-high (llaima, A40) o
-# ialab-low (hydra, TITAN RTX), la que dé GPUs primero. Se excluyen antuco
-# (AMD MI210: torch es CUDA) y los nodos de 8–11 GB (el WM pide ~15 GiB).
-# En una sola A40 también cabe (sbatch --gres=gpu:a40:1 --partition=ialab-high):
-# las dos "GPUs" pasan a ser la misma.
+# Cola: QOS regular (1 día, 4 jobs por usuario) en ialab-high (llaima). Una TITAN
+# RTX sola (24 GB) no alcanza para los dos modelos; con dos TITAN en hydra:
+#     sbatch --partition=ialab-low --gres=gpu:titan_rtx:2 slurm/last_r1_full.sbatch
 #
 # Uso (desde la raíz del repo):
 #     sbatch slurm/last_r1_full.sbatch
@@ -52,11 +52,10 @@
 #SBATCH --comment="VLA-Train-Harness: LaST-R1 completo (tests heavy, eval LIBERO, GRPO en el WM)"
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --mem=72gb                       # ialab-low (hydra) admite como máximo 80 GB por nodo; pico medido ~25 GB (job 39441)
-#SBATCH --partition=ialab-high,ialab-low
-#SBATCH --qos=regular                     # ialab-high/low solo admiten regular (1 día, 4 jobs)
-#SBATCH --gres=gpu:2                      # GPU WM + GPU VLA (A40 o TITAN RTX)
-#SBATCH --exclude=antuco,scylla,ventress,yodaxico
+#SBATCH --mem=72gb                       # pico medido ~25 GB (job 39441); bajo los 80 GB de ialab-low si se usa hydra
+#SBATCH --partition=ialab-high           # llaima (A40); antuco (MI210) queda fuera por el tipo de GPU
+#SBATCH --qos=regular                     # ialab-high solo admite regular (1 día, 4 jobs)
+#SBATCH --gres=gpu:a40:1                  # una A40 para el WM y LaST-R1 (~33 GiB de pico estimado)
 #SBATCH --output=slurm/logs/%x-%j.out
 #SBATCH --error=slurm/logs/%x-%j.err
 #SBATCH --time=8:00:00
