@@ -32,7 +32,14 @@ def clipped_surrogate(
     Devuelve (policy_loss, approx_kl, clip_fraction). Para las filas recortadas
     (cociente fuera de ``[1-ε, 1+ε]`` en la dirección que no mejora) el término
     ``clip`` es constante en ``log_probs``, así que no aporta gradiente.
+
+    ``old_log_probs`` y ``advantages`` se llevan al dispositivo de ``log_probs``:
+    las ventajas se calculan en CPU (``AdvantageEstimator``) y la política puede
+    estar en la GPU (job 39575: ``cuda:0`` contra ``cpu`` en la primera
+    actualización de LaST-R1).
     """
+    old_log_probs = old_log_probs.to(log_probs.device)
+    advantages = advantages.to(log_probs.device)
     log_ratio = log_probs - old_log_probs
     ratio = log_ratio.exp()
     surrogate_1 = ratio * advantages
@@ -50,7 +57,11 @@ def value_loss(
     old_values: Tensor | None,
     value_clip: float | None,
 ) -> Tensor:
-    """Error cuadrático de la función de valor, con recorte opcional."""
+    """Error cuadrático de la función de valor, con recorte opcional. ``returns``
+    y ``old_values`` se llevan al dispositivo de ``values`` (ver ``clipped_surrogate``)."""
+    returns = returns.to(values.device)
+    if old_values is not None:
+        old_values = old_values.to(values.device)
     sin_recorte = (values - returns) ** 2
     if value_clip is None:
         return 0.5 * sin_recorte.mean()

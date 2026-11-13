@@ -176,6 +176,7 @@ Tests específicos:
 |PPO-02|El recorte funciona|Si el cociente supera 1+ε con ventaja positiva, esas filas no aportan gradiente al término de política|
 |PPO-03|Loss de valor|Coincide con una referencia, con y sin `value_clip`|
 |PPO-04|`target_kl` corta las épocas|Si el KL aproximado supera `target_kl`, no se hacen más épocas en esa iteración (ver Pendientes)|
+|PPO-05|Ventajas en otro dispositivo|Con la política en la GPU y las ventajas o retornos en CPU, `clipped_surrogate` y `value_loss` llevan los tensores del batch al dispositivo de la política (job 39575)|
 |GRPO-01|Exige grupos|Sin `group_ids` en el batch, lanza un error claro|
 |GRPO-02|Referencia coherente con `kl_coef`|Con `kl_coef > 0` y sin `ReferencePolicy`, falla al construirse|
 |GRPO-03|KL nulo en el origen|Si la política es igual a la referencia, el término KL vale 0|

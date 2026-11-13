@@ -35,7 +35,10 @@
 #   SUITE=libero_spatial  EVAL_EPISODES=5 (por tarea, 10 tareas)  N_ENVS=5
 #   ITERATIONS=10  GROUP_SIZE=8  MAX_CHUNKS=35  CKPT_EVERY=5  GRPO_TIMEOUT=4h
 #   DEBUG_TASKS=2 (primeras tareas)  DEBUG_SEQUENCES=2
-#   RUN_FIDELITY=1  FIDELITY_CHECKS=replay,effect  RUN_HEAVY=1  RUN_EVAL=1
+#   RUN_FIDELITY=1  FIDELITY_CHECKS=replay,effect  RUN_HEAVY=1
+#   RUN_BASELINES=1 (eval_rl y eval_warmup)  RUN_EVAL=1 (eval_grpo)
+#   Para ir directo al GRPO (líneas base ya medidas):
+#     RUN_HEAVY=0 RUN_FIDELITY=0 RUN_BASELINES=0 sbatch slurm/last_r1_full.sbatch
 #   WM_MAX_BATCH=2 (max_batch de vla-wm; PERF-01 todavía no lo fijó)
 #   SKIP_SYNC=1: los venvs se instalan en el nodo de login (los nodos de cómputo
 #   no tienen cmake, ver CLAUDE.md); con SKIP_SYNC=0 se sincronizan acá.
@@ -89,6 +92,7 @@ RUN_FIDELITY="${RUN_FIDELITY:-1}"
 FIDELITY_CHECKS="${FIDELITY_CHECKS:-replay,effect}"
 RUN_HEAVY="${RUN_HEAVY:-1}"
 RUN_EVAL="${RUN_EVAL:-1}"
+RUN_BASELINES="${RUN_BASELINES:-1}"
 WM_MAX_BATCH="${WM_MAX_BATCH:-2}"
 WAIT_S="${WAIT_S:-900}"
 SKIP_SYNC="${SKIP_SYNC:-1}"
@@ -375,7 +379,7 @@ if [[ "${RUN_HEAVY}" == "1" ]]; then
         -p no:cacheprovider --junitxml="${RUN_DIR}/heavy/junit.xml" \
         packages/vla_learner/tests/test_last_r1_heavy.py
 fi
-if [[ "${RUN_EVAL}" == "1" ]]; then
+if [[ "${RUN_BASELINES}" == "1" ]]; then
     stage eval_rl eval_stage eval_rl "${JOB_TMP}/eval_rl.yaml"
     stage eval_warmup eval_stage eval_warmup "${JOB_TMP}/eval_warmup.yaml"
 fi

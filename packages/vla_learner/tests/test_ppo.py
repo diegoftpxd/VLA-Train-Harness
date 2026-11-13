@@ -125,3 +125,15 @@ def test_alg04_direccion_ppo():
     despues = policy.evaluate_actions(inputs, actions).log_probs.detach()
     assert despues[0] > antes[0]  # ventaja positiva → sube la probabilidad
     assert despues[1] < antes[1]  # ventaja negativa → baja
+
+
+def test_ppo05_perdidas_con_ventajas_en_otro_dispositivo():
+    """La política en la GPU y las ventajas en CPU (job 39575): las pérdidas
+    llevan los tensores del batch al dispositivo de la política. ``meta``
+    reemplaza a ``cuda`` para correr sin GPU."""
+    log_probs = torch.zeros(4, device="meta")
+    perdida, kl, clip = clipped_surrogate(log_probs, torch.zeros(4), torch.ones(4), 0.2)
+    assert perdida.device.type == kl.device.type == clip.device.type == "meta"
+    valores = torch.zeros(4, device="meta")
+    assert value_loss(valores, torch.ones(4), None, None).device.type == "meta"
+    assert value_loss(valores, torch.ones(4), torch.zeros(4), 0.2).device.type == "meta"
