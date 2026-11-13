@@ -41,8 +41,19 @@ data:
   env_ids: [libero-0]
   group_size: 8
   num_starts: 1
-  # Las 10 tareas de libero_spatial (las cubre el WM de Wan de esa suite).
-  tasks: null                # null = la tarea por defecto del ambiente; poné la lista de instrucciones
+  # Las 10 tareas de libero_spatial (las cubre el WM de Wan de esa suite), tal
+  # como las da el benchmark de LIBERO. Para otra suite, cambiar también el WM.
+  tasks:
+    - "pick up the black bowl between the plate and the ramekin and place it on the plate"
+    - "pick up the black bowl next to the ramekin and place it on the plate"
+    - "pick up the black bowl from table center and place it on the plate"
+    - "pick up the black bowl on the cookie box and place it on the plate"
+    - "pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate"
+    - "pick up the black bowl on the ramekin and place it on the plate"
+    - "pick up the black bowl next to the cookie box and place it on the plate"
+    - "pick up the black bowl on the stove and place it on the plate"
+    - "pick up the black bowl next to the plate and place it on the plate"
+    - "pick up the black bowl on the wooden cabinet and place it on the plate"
   seeds: {start: 0, count: 50}
   max_chunks: 35             # 280 acciones / 8 por chunk
 

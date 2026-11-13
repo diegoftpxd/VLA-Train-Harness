@@ -21,6 +21,10 @@
 #   DATASET      dataset local con las demos (data/pi0_libero).
 #   EXTRA_ARGS   más argumentos para check_wm_vs_env.py.
 #   SKIP_SYNC    1 para no sincronizar los tres venvs (ya instalados).
+#   OUT_DIR      carpeta de resultados (slurm/logs/<job>-<id>).
+#   WM_CUDA_DEVICES  GPU(s) de vla-wm y perf_wm.py (CUDA_VISIBLE_DEVICES); por
+#                defecto, las del job. vla-env no se toca: su render EGL usa la
+#                GPU por defecto (slurm/last_r1_full.sbatch corre esto en paralelo).
 #
 # Presupuesto (TITAN RTX, ~6,6 s por ventana de 8 cuadros, job 37632; carga ~2,5 min):
 #   replay   K demos de ~140 acciones: ~2 min cada una → K=20 ≈ 45 min.
@@ -73,7 +77,7 @@ WAIT_S="${WAIT_S:-900}"   # vla-wm carga ~2,5 min; el primer reset de LIBERO baj
 WM_CONFIG="configs/wm/wan_${SUITE}.yaml"
 ENV_CONFIG="configs/env/libero.yaml"
 NAME="${SLURM_JOB_NAME:-wm-libero-fidelity}-${SLURM_JOB_ID:-local}"
-OUT_DIR="${REPO_ROOT}/slurm/logs/${NAME}"
+OUT_DIR="${OUT_DIR:-${REPO_ROOT}/slurm/logs/${NAME}}"
 mkdir -p "${OUT_DIR}"
 
 if [[ ! -f "${WM_CONFIG}" ]]; then
@@ -116,7 +120,7 @@ else
     UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-wm" uv sync --package vla-wm --extra wan
 fi
 CORE_PY=(env UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-core" uv run --no-sync)
-WM_PY=(env UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-wm" uv run --no-sync)
+WM_PY=(env ${WM_CUDA_DEVICES:+CUDA_VISIBLE_DEVICES="${WM_CUDA_DEVICES}"} UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-wm" uv run --no-sync)
 ENV_PY=(env UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv-env" uv run --no-sync)
 
 # --- 2. Checkpoint en el caché de HF; desde acá, sin red ------------------------

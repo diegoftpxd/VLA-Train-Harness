@@ -30,6 +30,9 @@ la misma.
 | `libero_env_check.sbatch` | 1 | sí (render EGL) | Chequeo del ambiente LIBERO (`vla-env`, venv `.venv-env`): smoke, suites ENV/SRVE contra el simulador real y comparación MAP con el dataset convertido |
 | `wm_libero_check.sbatch` | 1 | sí | Chequeo del world model Wan para LIBERO (`vla-wm`, venv `.venv-wm`): smoke con videos y tests heavy LIBWM-04…06 (WM y WSRV contra el modelo real) |
 | `wm_libero_fidelity.sbatch` | 1 | sí | Fidelidad del world model contra LIBERO (WMAP) y sus tiempos (PERF): `vla-env` + `vla-wm` + Core por `ipc://` y `scripts/check_wm_vs_env.py` (`SUITE`, `CHECKS`) |
+| `last_r1_check.sbatch` | 1 | sí (A40) | Tests heavy de LaST-R1 con pesos reales (LAST-H01/H03/H04/H05, venv `.venv-last`) |
+| `last_r1_grpo_wm.sbatch` | 1 | sí (A40) | GRPO de LaST-R1 en lazo cerrado sobre el WM Wan (`vla-env` + `vla-wm` + Core + Learner en una GPU) |
+| `last_r1_full.sbatch` | 1 | 2 (A40 o TITAN RTX) | LaST-R1 de punta a punta en un job (QOS `regular`): tests heavy, tasa de éxito del RL y del warmup en LIBERO (con videos), fidelidad del WM en paralelo, lazo cerrado con cuadros imaginados (`scripts/wm_closed_loop_debug.py`), GRPO desde el warmup y evaluación del checkpoint. Todo en `slurm/logs/last-r1-full-<JOB>/` (`summary.txt`, `stages.tsv`, `metrics.csv`, logs por proceso, monitor de GPU) |
 | `train_openvla_bc.sbatch` | 1 | sí | Core + Learner en el mismo nodo (OpenVLA BC) |
 | `core.sbatch` + `learner.sbatch` | 2 | sí (Learner) | Core en CPU y Learner en GPU, en nodos separados |
 
