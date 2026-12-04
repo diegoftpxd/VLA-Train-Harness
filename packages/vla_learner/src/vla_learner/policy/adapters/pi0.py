@@ -51,6 +51,8 @@ donde ``cond`` es el diccionario de tensores que arma :class:`Pi0Processor`.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -61,6 +63,7 @@ from torch import Tensor, nn
 from vla_common import Observation
 from vla_learner.policy.interfaces import Capability, ObservationProcessor, VLAPolicy
 from vla_learner.policy.normalizer import ActionNormalizer
+from vla_learner.probe import ProbeOutput, pool_prefix
 from vla_learner.types import ActionEvaluation, LossOutput, ModelInput, PolicyOutput
 
 # Tokenizer que usa π0 en LeRobot 0.4.4 (``processor_pi0.py``). Es un repo de HF
@@ -93,6 +96,20 @@ def load_paligemma_tokenizer(source: str = PALIGEMMA_TOKENIZER) -> Any:
             f"{PALIGEMMA_TOKENIZER} y autenticate (`hf auth login` o HF_TOKEN), o pasá "
             "en `policy.tokenizer` una ruta local con el tokenizer descargado."
         ) from error
+
+
+@dataclass
+class Pi0Capture:
+    """Lo que capturan los hooks en una inferencia de π0 (``docs/probe/Probe Design.md``).
+
+    El prefijo de π0 es ``n_slots`` ranuras de imagen (las presentes primero, en el
+    orden de ``config.image_features``, y después las vacías) seguidas del texto.
+    """
+
+    vision: list[Tensor]  # una por ranura de imagen, [B, T, D] (salida del proyector)
+    hidden: dict[str, Tensor]  # punto -> [B, L, D] sobre todo el prefijo
+    image_keys: list[str]  # cámaras presentes, en el orden de sus ranuras
+    n_slots: int  # ranuras de imagen del prefijo (presentes + vacías)
 
 
 class Pi0Processor(ObservationProcessor):
@@ -296,22 +313,68 @@ class Pi0Policy(VLAPolicy):
 
     # -- Interfaz VLAPolicy ---------------------------------------------
 
+    def _actions(self, salida: Tensor, batch_size: int) -> Tensor:
+        if salida.shape[-1] < self._action_dim:
+            raise ValueError(
+                f"El modelo predijo {salida.shape[-1]} dims de acción; se esperaban "
+                f"al menos action_dim={self._action_dim}."
+            )
+        # π0 predice las dims padeadas a ``max_action_dim``: se queda con las reales.
+        actions = salida[..., : self._action_dim].reshape(
+            batch_size, self._chunk_size, self._action_dim
+        )
+        return self._denormalize(actions.float())
+
     def act(self, inputs: ModelInput, deterministic: bool = False) -> PolicyOutput:
         with torch.no_grad():
             cond = self._move_cond(inputs)
-            salida = self.model.predict_chunk(cond)
-            if salida.shape[-1] < self._action_dim:
-                raise ValueError(
-                    f"El modelo predijo {salida.shape[-1]} dims de acción; se esperaban "
-                    f"al menos action_dim={self._action_dim}."
-                )
-            # π0 predice las dims padeadas a ``max_action_dim``: se queda con las reales.
-            actions = salida[..., : self._action_dim].reshape(
-                inputs.batch_size, self._chunk_size, self._action_dim
-            )
-            actions = self._denormalize(actions.float())
+            actions = self._actions(self.model.predict_chunk(cond), inputs.batch_size)
         # Flow matching: sin log-prob ni valor.
         return PolicyOutput(actions=actions, log_probs=None, values=None, extras={})
+
+    # -- Sonda de embeddings (``docs/probe/Probe Design.md``) -------------
+
+    def act_with_probes(
+        self,
+        inputs: ModelInput,
+        layers: Sequence[int] = (9,),
+        noise_seed: int | None = None,
+    ) -> ProbeOutput:
+        """Infiere igual que :meth:`act` y devuelve además los embeddings promediados.
+
+        Puntos: ``vision`` (SigLIP + proyector, por cámara), ``vlm_layer_<k>`` (salida
+        de la capa ``k`` de Gemma) y ``vlm_final`` (salida del backbone, tras la norma
+        final). Cada punto se promedia por tipo de token (ver :func:`pool_prefix`).
+        Con ``noise_seed``, el ruido inicial del flow matching es determinista; es el
+        mismo para todas las filas del batch.
+        """
+        with torch.no_grad():
+            cond = self._move_cond(inputs)
+            salida, captura = self.model.probe(cond, layers=list(layers), noise_seed=noise_seed)
+            actions = self._actions(salida, inputs.batch_size)
+            presentes = len(captura.image_keys)
+            tokens_por_ranura = [v.shape[1] for v in captura.vision]
+            embeddings: dict[str, dict[str, Tensor]] = {
+                "vision": {
+                    f"image.{cam}": captura.vision[i].float().mean(dim=1).cpu()
+                    for i, cam in enumerate(captura.image_keys)
+                }
+            }
+            n_tokens: dict[str, Tensor] = {}
+            for nombre, oculto in captura.hidden.items():
+                promedios, n_tokens = pool_prefix(
+                    oculto,
+                    image_keys=captura.image_keys,
+                    tokens_per_slot=tokens_por_ranura,
+                    n_present=presentes,
+                    text_mask=cond["lang_masks"],
+                )
+                embeddings[nombre] = promedios
+        return ProbeOutput(
+            output=PolicyOutput(actions=actions, log_probs=None, values=None, extras={}),
+            embeddings=embeddings,
+            n_tokens=n_tokens,
+        )
 
     def evaluate_actions(
         self,
@@ -423,6 +486,11 @@ class _LeRobotPi0Model(nn.Module):
         config = lerobot_policy.config
         # Nombres habituales en la config de π0 de LeRobot; con respaldos razonables.
         self.action_dim = int(getattr(config, "max_action_dim", getattr(config, "action_dim", 7)))
+        # ``predict_action_chunk`` recorta a la dimensión declarada en ``output_features``
+        # (32 en π0 base, 7 en los ajustados a LIBERO): esa es la que se puede pedir.
+        declarada = getattr(config, "action_feature", None)
+        if declarada is not None:
+            self.action_dim = int(declarada.shape[0])
         self.chunk_size = int(getattr(config, "n_action_steps", getattr(config, "chunk_size", 50)))
         self.tokenizer_max_length = int(getattr(config, "tokenizer_max_length", 48))
         # El ``PI0Policy`` de LeRobot 0.4.4 no trae tokenizer (lo arma su pipeline de
@@ -532,6 +600,74 @@ class _LeRobotPi0Model(nn.Module):
         if isinstance(salida, dict):
             salida = salida.get("loss", next(iter(salida.values())))
         return salida
+
+    def probe(
+        self, cond: dict[str, Tensor], layers: list[int], noise_seed: int | None
+    ) -> tuple[Tensor, Pi0Capture]:
+        """``predict_action_chunk`` con *forward hooks* que capturan los embeddings.
+
+        Los hooks van en submódulos que LeRobot 0.4.4 invoca con ``__call__``: el
+        proyector multimodal (una vez por ranura de imagen), las capas de Gemma y su
+        norma final. **No** en ``language_model``: LeRobot llama ``.forward()``
+        directo y sus hooks no se disparan. En inferencia, el prefijo pasa una sola vez
+        por PaliGemma (queda en la caché KV; los pasos de denoising solo corren el
+        action expert), así que cada hook del backbone debe dispararse una vez: si no,
+        es un error. Los hooks se retiran siempre al terminar.
+        """
+        paligemma = self.lerobot.model.paligemma_with_expert.paligemma.model
+        gemma = paligemma.language_model
+        vision: list[Tensor] = []
+        hidden: dict[str, list[Tensor]] = {}
+
+        def primero(salida: Any) -> Tensor:
+            return salida[0] if isinstance(salida, tuple | list) else salida
+
+        def guardar(nombre: str) -> Any:
+            def hook(_m: nn.Module, _i: Any, salida: Any) -> None:
+                hidden.setdefault(nombre, []).append(primero(salida).detach())
+
+            return hook
+
+        manijas = [
+            paligemma.multi_modal_projector.register_forward_hook(
+                lambda _m, _i, salida: vision.append(primero(salida).detach())
+            ),
+            gemma.norm.register_forward_hook(guardar("vlm_final")),
+        ]
+        manijas += [
+            gemma.layers[k].register_forward_hook(guardar(f"vlm_layer_{k:02d}")) for k in layers
+        ]
+        try:
+            batch = self._batch(cond, None)
+            kwargs: dict[str, Any] = {}
+            if noise_seed is not None:
+                kwargs["noise"] = self._noise(cond, noise_seed)
+            salida: Any = self.lerobot.predict_action_chunk(batch, **kwargs)
+        finally:
+            for manija in manijas:
+                manija.remove()
+        for nombre, capturas in hidden.items():
+            if len(capturas) != 1:
+                raise RuntimeError(
+                    f"el hook {nombre!r} se disparó {len(capturas)} veces en una inferencia; "
+                    "se esperaba una (¿cambió la API de LeRobot?)"
+                )
+        claves = list(self.lerobot.config.image_features)
+        return salida, Pi0Capture(
+            vision=vision,
+            hidden={nombre: capturas[0] for nombre, capturas in hidden.items()},
+            image_keys=[k for k in claves if k in batch],
+            n_slots=len(claves),
+        )
+
+    def _noise(self, cond: dict[str, Tensor], seed: int) -> Tensor:
+        """Ruido inicial determinista ``[B, chunk_size, max_action_dim]``, igual por fila."""
+        config = self.lerobot.config
+        forma = (1, int(config.chunk_size), int(config.max_action_dim))
+        generador = torch.Generator(device="cpu").manual_seed(int(seed))
+        ruido = torch.randn(forma, generator=generador, dtype=torch.float32)
+        filas = cond["state"].shape[0]
+        return ruido.expand(filas, -1, -1).to(cond["state"].device)
 
     def predict_chunk(self, cond: dict[str, Tensor]) -> Tensor:
         predecir = getattr(self.lerobot, "predict_action_chunk", None)

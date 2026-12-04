@@ -1,0 +1,27 @@
+# Sonda de embeddings con π0 base (docs/probe/Probe Design.md, etapa 2):
+#     sbatch slurm/probe_pi0.sbatch                      # grilla completa
+#     ARGS="--max-scenes 3 --max-instructions 3" sbatch slurm/probe_pi0.sbatch
+#
+# Sin bloque `normalizer`: π0 base no trae estadísticas, así que la acción se guarda
+# cruda ([50, 32], en el espacio normalizado del modelo) y el estado entra sin normalizar
+# (solo afecta a la acción: en π0 el estado va al action expert, no a PaliGemma).
+seed: 0
+device: cuda
+
+policy:
+  type: pi0
+  pretrained: lerobot/pi0_base
+  # Las ranuras de π0 base; el banco (configs/probe/scenes_tabletop.yaml) usa estos
+  # nombres. La tercera (right_wrist_0_rgb) queda vacía y π0 la enmascara.
+  cameras: [observation.images.base_0_rgb, observation.images.left_wrist_0_rgb]
+  image_size: 224
+  # bfloat16 (~7 GB) para caber en una GPU chica (2080 Ti, 11 GB). Turing lo emula:
+  # PROBE_DTYPE=float32 en el sbatch lo pisa (necesita ~14 GB: TITAN RTX o más).
+  torch_dtype: bfloat16
+  tokenizer: google/paligemma-3b-pt-224
+
+probe:
+  scenes: probe/scenes        # banco de la etapa 1 (slurm/probe_scenes.sbatch)
+  probe_layers: [9]           # capa intermedia de Gemma (de 18)
+  noise: per_scene            # per_scene | fixed
+  noise_seed: 0               # solo con noise: fixed

@@ -1,0 +1,39 @@
+# Banco de escenas para la sonda de π0 (docs/probe/Probe Design.md, etapa 1): el cuadro
+# inicial de 13 tareas tabletop de ManiSkill3 con un brazo Panda, con varias semillas.
+#
+#     sbatch --nodelist=scylla --gres=gpu:2080_ti:1 slurm/probe_scenes.sbatch
+#
+# Cámaras y estado con lo que espera π0 base (lerobot/pi0_base): vista general en
+# base_0_rgb, muñeca en left_wrist_0_rgb (la tercera ranura queda vacía y π0 la
+# enmascara), estado 8-D tipo LIBERO. `panda_wristcam` agrega la cámara de muñeca.
+# Fuera: PushT (panda_stick, sin gripper), TwoRobot* (dos brazos), PickCubeSO100
+# (otro brazo) y las tareas que necesitan assets no descargados.
+#
+# Las instrucciones de estas tareas forman el pool de la sonda ("las pruebas posibles").
+environment:
+  type: maniskill
+  control_mode: pd_ee_delta_pose
+  make_kwargs: { robot_uids: panda_wristcam }
+  cameras:
+    observation.images.base_0_rgb: base_camera
+    observation.images.left_wrist_0_rgb: hand_camera
+  proprio: libero_eef
+  image_size: 224
+  tasks:
+    - { instruction: "pick up the red cube and move it to the goal", env_id: PickCube-v1 }
+    - { instruction: "pick up the object and move it to the goal", env_id: PickSingleYCB-v1 }
+    - { instruction: "push the cube to the goal region", env_id: PushCube-v1 }
+    - { instruction: "pull the cube to the goal region", env_id: PullCube-v1 }
+    - { instruction: "use the peg to poke the cube to the goal region", env_id: PokeCube-v1 }
+    - { instruction: "use the l-shaped tool to pull the cube closer", env_id: PullCubeTool-v1 }
+    - { instruction: "stack the red cube on top of the green cube", env_id: StackCube-v1 }
+    - { instruction: "stack the three cubes into a pyramid", env_id: StackPyramid-v1 }
+    - { instruction: "place the sphere into the bin", env_id: PlaceSphere-v1 }
+    - { instruction: "lift the peg and stand it upright", env_id: LiftPegUpright-v1 }
+    - { instruction: "insert the peg into the hole on the side of the box", env_id: PegInsertionSide-v1 }
+    - { instruction: "plug the charger into the receptacle", env_id: PlugCharger-v1 }
+    - { instruction: "push the ball so it rolls to the goal region", env_id: RollBall-v1 }
+probe:
+  seeds: [0, 1, 2, 3, 4]
+  # Controles del pool: sin información de tarea y fuera de dominio.
+  controls: ["", "sing a song"]

@@ -1,0 +1,31 @@
+# OJO: no sirve para comparar con π0 base, porque sus pesos no parecen descender de él
+# (docs/probe/Probe Design.md, "Resultados"). Para eso, usar pi0_libero_openpi.yaml.
+#
+# La misma sonda que pi0_base.yaml (mismas escenas, instrucciones, capas y ruido), con
+# el π0 ya ajustado a LIBERO por LeRobot:
+#     PROBE_CONFIG=configs/probe/pi0_libero.yaml OUT=probe/runs/pi0_libero-tabletop \
+#         sbatch --nodelist=scylla --gres=gpu:2080_ti:1 slurm/probe_pi0.sbatch
+seed: 0
+device: cuda
+
+policy:
+  type: pi0
+  pretrained: lerobot/pi0_libero_finetuned_v044
+  # Las claves con las que se entrenó; la tercera (empty_camera_0) queda enmascarada.
+  cameras: [observation.images.image, observation.images.image2]
+  image_size: 224
+  torch_dtype: bfloat16
+  tokenizer: google/paligemma-3b-pt-224
+  # Sin `normalizer`: así action_raw queda en el espacio del modelo, como en π0 base, pero
+  # [50, 7] en vez de [50, 32] (LeRobot recorta a la acción de LIBERO). El estado sí se
+  # normaliza (probe.state_stats): este modelo lo espera así.
+
+probe:
+  scenes: probe/scenes
+  camera_map:                 # cámara del banco -> cámara del modelo
+    observation.images.base_0_rgb: observation.images.image
+    observation.images.left_wrist_0_rgb: observation.images.image2
+  state_stats: checkpoints/pi0_libero_finetuned_stats/state_stats.pt
+  probe_layers: [9]
+  noise: per_scene
+  noise_seed: 0

@@ -968,6 +968,16 @@ Si la investigación lleva a un modelo nuevo, el trabajo es siempre el mismo: es
 |`GRPO`|`LOG_PROB`|Sí|Sí|No|No|
 |`RewardWeightedBC` (futuro)|`imitation_loss`|Sí|Sí|Sí|Sí|
 
+## Sonda de embeddings (`vla_learner/probe.py`)
+
+Una política puede implementar el protocolo `EmbeddingProbe` (`act_with_probes`): infiere
+igual que `act` y devuelve además sus embeddings internos, promediados por tipo de token.
+`RecordingPolicy` envuelve una política así: es un `VLAPolicy` más, que registra cada
+inferencia con `ProbeWriter` (imagen, instrucción, embeddings y acción). Hoy lo
+implementa `Pi0Policy`, con *forward hooks* que se ponen y se retiran en cada llamada; no
+cambia `act` ni el entrenamiento. Diseño completo en
+[`../probe/Probe Design.md`](../probe/Probe%20Design.md).
+
 ## Evaluación
 
 `EvalModelServer` es un componente **opcional**, fuera del alcance base del harness (ver Alcance en `CLAUDE.md`): solo se implementa si se pide explícitamente, como dependencia opcional. Su suite de contrato (EVAL en `Test Learners.md`) solo corre cuando existe. Esta sección documenta el diseño para cuando llegue el momento.

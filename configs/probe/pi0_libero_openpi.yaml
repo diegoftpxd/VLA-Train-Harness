@@ -1,0 +1,23 @@
+# La misma sonda que pi0_base.yaml con π0 ajustado a LIBERO con la receta `pi0_libero` de
+# openpi (hxu612/pi0-libero-base). A diferencia de lerobot/pi0_libero_finetuned_v044, sus
+# pesos sí descienden de π0 base. checkpoints/pi0_libero_openpi junta esos pesos con el
+# config.json de lerobot/pi0_base (mismos tensores), así cámaras y forma de la acción
+# ([50, 32], espacio normalizado del modelo) son idénticas a las de la corrida de π0 base.
+seed: 0
+device: cuda
+
+policy:
+  type: pi0
+  pretrained: checkpoints/pi0_libero_openpi
+  cameras: [observation.images.base_0_rgb, observation.images.left_wrist_0_rgb]
+  image_size: 224
+  torch_dtype: bfloat16
+  tokenizer: google/paligemma-3b-pt-224
+
+probe:
+  scenes: probe/scenes
+  # Estado z-score con las estadísticas del modelo (norm_stats.json); solo afecta la acción.
+  state_stats: checkpoints/pi0_libero_openpi/state_stats.pt
+  probe_layers: [9]
+  noise: per_scene
+  noise_seed: 0

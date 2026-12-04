@@ -28,6 +28,7 @@ la misma.
 | `pi0_libero_eval.sbatch` | 1 | sí | Tasa de éxito de π0 en LIBERO: N `vla-env` LIBERO + Core + `scripts/eval_success.py`, por sockets `ipc://` del job (`TASKS` obligatoria, `CHECKPOINT` opcional) |
 | `pi0_libero_video.sbatch` | 1 | sí | Prueba de integración con videos: π0 ya ajustado de LeRobot por Core contra LIBERO, un MP4 por episodio (vía `pi0_libero_eval.sbatch` con `RECORD_DIR`), y verificación de los videos contra la tasa de éxito |
 | `libero_env_check.sbatch` | 1 | sí (render EGL) | Chequeo del ambiente LIBERO (`vla-env`, venv `.venv-env`): smoke, suites ENV/SRVE contra el simulador real y comparación MAP con el dataset convertido |
+| `maniskill_env_check.sbatch` | 1 | sí (render Vulkan) | Chequeo del ambiente ManiSkill3 (`vla-env`, venv `.venv-maniskill`): smoke y suites ENV/SRVE contra el simulador real, por cada config de `ENV_CONFIGS` (por defecto las tareas incluidas y el escenario propio de ejemplo) |
 | `wm_libero_check.sbatch` | 1 | sí | Chequeo del world model Wan para LIBERO (`vla-wm`, venv `.venv-wm`): smoke con videos y tests heavy LIBWM-04…06 (WM y WSRV contra el modelo real) |
 | `wm_libero_fidelity.sbatch` | 1 | sí | Fidelidad del world model contra LIBERO (WMAP) y sus tiempos (PERF): `vla-env` + `vla-wm` + Core por `ipc://` y `scripts/check_wm_vs_env.py` (`SUITE`, `CHECKS`) |
 | `last_r1_check.sbatch` | 1 | sí (A40) | Tests heavy de LaST-R1 con pesos reales (LAST-H01/H03/H04/H05, venv `.venv-last`) |
