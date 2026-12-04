@@ -1,0 +1,56 @@
+{
+ "created": "2026-12-03T23:38:09",
+ "config": {
+  "seed": 0,
+  "device": "cuda",
+  "policy": {
+   "type": "pi0",
+   "pretrained": "lerobot/pi0_base",
+   "cameras": [
+    "observation.images.base_0_rgb",
+    "observation.images.left_wrist_0_rgb"
+   ],
+   "image_size": 224,
+   "torch_dtype": "bfloat16",
+   "tokenizer": "google/paligemma-3b-pt-224"
+  },
+  "probe": {
+   "scenes": "probe/scenes_libero",
+   "probe_layers": [
+    9
+   ],
+   "noise": "per_scene",
+   "noise_seed": 0
+  }
+ },
+ "config_file": "configs/probe/pi0_base.yaml",
+ "scenes_dir": "probe/scenes_libero",
+ "n_scenes": 65,
+ "instructions": [
+  "pick up the black bowl between the plate and the ramekin and place it on the plate",
+  "pick up the black bowl on the cookie box and place it on the plate",
+  "pick up the black bowl on the stove and place it on the plate",
+  "pick up the alphabet soup and place it in the basket",
+  "pick up the ketchup and place it in the basket",
+  "pick up the milk and place it in the basket",
+  "open the middle drawer of the cabinet",
+  "put the bowl on the stove",
+  "turn on the stove",
+  "put the wine bottle on the rack",
+  "put both the alphabet soup and the tomato sauce in the basket",
+  "pick up the book and place it in the back compartment of the caddy",
+  "put both moka pots on the stove",
+  "",
+  "sing a song"
+ ],
+ "probe_layers": [
+  9
+ ],
+ "noise": "per_scene",
+ "device": "cuda",
+ "torch": "2.6.0+cu124",
+ "load_s": 233.4,
+ "git_commit": "bf48ae5173b92f30f31d68ec7806647dfdf91b92",
+ "git_dirty": true,
+ "uv_lock_sha256": "e0e16de513ef7fbfdb961b938da1a7b556312ffb162fd8a385e1470bf0c8cd51"
+}

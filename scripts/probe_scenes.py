@@ -56,17 +56,24 @@ def build_scene_bank(
     seeds: list[int],
     controls: list[str],
     out: Path,
+    tasks: list[str] | None = None,
 ) -> dict[str, Any]:
     """Congela una escena por (tarea, semilla). ``env_ids``: instrucción → ``env_id``.
+
+    ``tasks`` limita el banco a esas tareas del ambiente (por defecto, todas).
 
     Una tarea que falla al iniciar queda en ``failures`` y no frena a las demás.
     Devuelve el resumen (escenas, pool de instrucciones y fallas), que también se
     escribe en ``out``.
     """
+    tareas = list(env.spec.tasks) if tasks is None else list(tasks)
+    faltan = set(tareas) - set(env.spec.tasks)
+    if faltan:
+        raise ValueError(f"tareas que el ambiente no tiene: {sorted(faltan)}")
     out.mkdir(parents=True, exist_ok=True)
     escenas: list[dict[str, Any]] = []
     fallas: dict[str, str] = {}
-    for tarea in env.spec.tasks:
+    for tarea in tareas:
         env_id = env_ids.get(tarea, tarea)
         for seed in seeds:
             try:
@@ -130,7 +137,10 @@ def main(argv: list[str] | None = None) -> int:
     config = load_config(args.config)
     bloque = config["environment"]
     sonda = config.get("probe", {})
-    env_ids = {t["instruction"]: t["env_id"] for t in bloque.get("tasks", [])}
+    # Las tareas salen del ambiente (ManiSkill) o de ``probe.tasks`` (LIBERO, que las
+    # trae todas: acá se elige un subconjunto y se le pone nombre corto).
+    elegidas = sonda.get("tasks")
+    env_ids = {t["instruction"]: t["env_id"] for t in elegidas or bloque.get("tasks", [])}
     env = build_environment(bloque)
     try:
         resumen = build_scene_bank(
@@ -139,6 +149,7 @@ def main(argv: list[str] | None = None) -> int:
             seeds=list(sonda.get("seeds", [0])),
             controls=list(sonda.get("controls", [])),
             out=args.out,
+            tasks=None if elegidas is None else list(env_ids),
         )
     finally:
         env.close()

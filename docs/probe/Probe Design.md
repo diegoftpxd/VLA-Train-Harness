@@ -150,25 +150,35 @@ los puntos de sonda.
 # vla_learner/probe.py
 @dataclass
 class ProbeOutput:
-    output: PolicyOutput                              # la misma acción que daría act()
-    embeddings: dict[str, dict[str, Tensor]]          # punto -> tipo de token -> [B, D]
-    n_tokens: dict[str, Tensor]                       # tipo -> [B] tokens promediados
+    output: PolicyOutput  # la misma acción que daría act()
+    embeddings: dict[str, dict[str, Tensor]]  # punto -> tipo de token -> [B, D]
+    n_tokens: dict[str, Tensor]  # tipo -> [B] tokens promediados
+
 
 class EmbeddingProbe(Protocol):
     """Lo que implementa un VLAPolicy que expone representaciones internas (Pi0Policy)."""
-    def act_with_probes(self, inputs: ModelInput, layers: Sequence[int] = (9,),
-                        noise_seed: int | None = None) -> ProbeOutput: ...
+
+    def act_with_probes(
+        self, inputs: ModelInput, layers: Sequence[int] = (9,), noise_seed: int | None = None
+    ) -> ProbeOutput: ...
+
 
 def pool_prefix(hidden, *, image_keys, tokens_per_slot, n_present, text_mask): ...
 
+
 class RecordingPolicy(VLAPolicy):
     """Envuelve una política con EmbeddingProbe: infiere igual y además registra."""
+
     def __init__(self, policy: VLAPolicy, writer: ProbeWriter, layers: Sequence[int] = (9,)): ...
-    def record(self, inputs: ModelInput, metas: Sequence[dict], noise_seed: int | None) -> ProbeOutput: ...
-    def act(self, inputs, deterministic=False) -> PolicyOutput: ...   # registra sin metadatos
+    def record(
+        self, inputs: ModelInput, metas: Sequence[dict], noise_seed: int | None
+    ) -> ProbeOutput: ...
+    def act(self, inputs, deterministic=False) -> PolicyOutput: ...  # registra sin metadatos
+
 
 class ProbeWriter:
     """run.json, records/<call_id>.npz (uno por llamada) y records.jsonl."""
+
     def __init__(self, out: Path, run_meta: dict | None = None): ...
     def write(self, inputs, result, metas, noise_seed) -> list[str]: ...
 ```
@@ -284,6 +294,7 @@ Implementado solo `store: pooled`; `full` queda para cuando haga falta.
 Claves opcionales de `probe` para modelos ajustados:
 
 - `camera_map`: traduce las cámaras del banco a las del modelo, si se llaman distinto;
+- `scenes`: el banco; `--bank` lo pisa (`--bank probe/scenes_libero`);
 - `state_stats`: normaliza el estado con las estadísticas del modelo. Solo influye en la
   acción. La acción no se desnormaliza.
 
@@ -396,7 +407,32 @@ Las dos corridas tienen imágenes, tokens y ruido idénticos (comprobado). Lími
   normalizado solo en el modelo ajustado, y una dimensión del gripper queda a 4,8
   desviaciones de la media de LIBERO. Los embeddings no dependen de eso.
 
-**Modelo descartado: `lerobot/pi0_libero_finetuned_v044` (job 43103).** Sus pesos no
+### En escenas de LIBERO
+
+Mismos modelos, misma grilla (13 tareas × 5 semillas, 15 instrucciones), escenas de
+LIBERO: banco en el job 43364 (`configs/probe/scenes_libero.yaml`), π0 base en el 43366 y
+π0 LIBERO en el 43367. Imágenes, tokens y ruido idénticos entre modelos. Datos en
+`results/probe_libero/`. Escena / instrucción / combinación, en %:
+
+| Punto | Modelo | ManiSkill | LIBERO | Solo `libero_goal` |
+|---|---|---|---|---|
+| `vlm_layer_09`, `all` | base | 75 / 19 / 6 | 67 / 27 / 6 | 22 / 75 / 2 |
+| | LIBERO | 95 / 3 / 2 | 65 / 30 / 6 | 31 / 65 / 5 |
+| `vlm_final`, `all` | base | 46 / 9 / 45 | 36 / 21 / 43 | 11 / 69 / 19 |
+| | LIBERO | 78 / 4 / 18 | 23 / 45 / 32 | 4 / 90 / 7 |
+| `action_raw`, 7 primeras | base | 60 / 4 / 37 | 60 / 9 / 31 | 49 / 28 / 24 |
+| | LIBERO | 93 / 0,7 / 6 | 54 / 25 / 22 | 10 / 81 / 9 |
+
+El modelo ajustado **sí** responde al texto en las escenas con las que se entrenó, y más
+que π0 base; en ManiSkill apenas lo hace. Límites: cambian a la vez las imágenes y las
+instrucciones entre ManiSkill y LIBERO, así que no se separa el efecto de cada una; en
+`libero_goal` las escenas se parecen mucho entre sí, lo que baja la parte de la escena por
+construcción; las instrucciones son 13 de 40; es una sola semilla de ruido; y
+estas tareas probablemente están en los datos con que se ajustó el modelo.
+
+### Modelo descartado
+
+**`lerobot/pi0_libero_finetuned_v044` (job 43103).** Sus pesos no
 parecen descender de `lerobot/pi0_base`: el coseno entre ambos es ≈ 0 en casi todas las
 matrices revisadas, `lm_head` (atado a `embed_tokens`) parece recién inicializado y los
 embeddings de la capa 9 tienen norma ~100.000 (~230 en π0 base). Casi toda su variación
