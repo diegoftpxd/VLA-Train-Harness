@@ -29,3 +29,11 @@ PROBE_CONFIG=configs/probe/pi0_libero_openpi.yaml OUT=probe/runs/pi0_libero_open
 ```
 
 Resultados (datos y tabla): [`results/probe/`](../../results/probe/README.md).
+
+Con escenas de LIBERO ([`results/probe_libero/`](../../results/probe_libero/README.md)):
+
+```bash
+sbatch --nodelist=scylla --gres=gpu:2080_ti:1 slurm/probe_scenes_libero.sbatch   # → probe/scenes_libero/
+ARGS="--bank probe/scenes_libero" PROBE_CONFIG=configs/probe/pi0_libero_openpi.yaml \
+    OUT=probe/runs/pi0_libero_openpi-libero sbatch --nodelist=scylla --gres=gpu:2080_ti:1 slurm/probe_pi0.sbatch
+```

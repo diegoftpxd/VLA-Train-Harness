@@ -498,3 +498,20 @@ def test_prbgrid10_descomposicion_de_varianza() -> None:
     escena, texto = np.arange(4.0)[:, None, None], np.arange(3.0)[None, :, None]
     assert np.allclose(shares(np.broadcast_to(escena, (4, 3, 2))), (100, 0, 0))
     assert np.allclose(shares(np.broadcast_to(texto, (4, 3, 2))), (0, 100, 0))
+
+
+def test_prbgrid11_comparacion_por_prefijo(tmp_path: Path) -> None:
+    run = tmp_path / "r"
+    run.mkdir()
+    (run / "grid.json").write_text(
+        json.dumps({"scenes": ["a_0", "a_1", "b_0"], "instructions": ["ta", "tb", ""]})
+    )
+    filas = [{"scene_id": s, "scene_task": f"t{s[0]}"} for s in ("a_0", "a_1", "b_0")]
+    (run / "records.jsonl").write_text("".join(json.dumps(f) + "\n" for f in filas))
+    x = np.random.default_rng(0).normal(size=(3, 3, 4))
+    for nombre in ("vision", "vlm_layer_09", "vlm_final", "resto"):
+        np.savez(run / f"{nombre}.npz", **{f"emb.{nombre}.x": x})  # pyright: ignore[reportArgumentType]
+    compare = _script("probe_compare").compare
+    assert "2 escenas, 1 textos" in compare(tmp_path, "a_")
+    with pytest.raises(ValueError, match="ninguna escena"):
+        compare(tmp_path, "z_")

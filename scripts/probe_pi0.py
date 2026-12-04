@@ -154,6 +154,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--scenes", nargs="*", help="solo estos scene_id")
     parser.add_argument("--instructions", nargs="*", help="solo estas instrucciones")
+    parser.add_argument("--bank", help="banco de escenas (pisa probe.scenes)")
     parser.add_argument("--max-scenes", type=int)
     parser.add_argument("--max-instructions", type=int)
     parser.add_argument("--dtype", choices=["bfloat16", "float32"], help="pisa policy.torch_dtype")
@@ -162,7 +163,9 @@ def main(argv: list[str] | None = None) -> int:
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     if args.dtype:
         config["policy"]["torch_dtype"] = args.dtype
-    sonda = config.get("probe", {})
+    sonda = config.setdefault("probe", {})
+    if args.bank:
+        sonda["scenes"] = args.bank  # queda también en run.json
     scenes_dir = Path(sonda.get("scenes", "probe/scenes"))
     escenas, pool = select(
         *load_bank(scenes_dir),

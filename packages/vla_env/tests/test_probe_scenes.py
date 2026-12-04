@@ -127,3 +127,30 @@ def test_prbsc05_config_del_banco_valida() -> None:
         "observation.images.left_wrist_0_rgb",
     ]
     assert config["probe"]["seeds"] and "" in config["probe"]["controls"]
+
+
+def test_prbsc06_subconjunto_de_tareas(
+    probe_scenes: ModuleType, fake: FakeBackend, tmp_path: Path
+) -> None:
+    resumen = probe_scenes.build_scene_bank(
+        _env(TAREAS), {"push it": "corto"}, [0], [], tmp_path, tasks=["push it"]
+    )
+    assert [e["scene_id"] for e in resumen["scenes"]] == ["corto_s0"]
+    assert [p["instruction"] for p in resumen["instructions"]] == ["push it"]
+    with pytest.raises(ValueError, match="no tiene"):
+        probe_scenes.build_scene_bank(_env(TAREAS), {}, [0], [], tmp_path, tasks=["otra"])
+
+
+def test_prbsc07_banco_libero_del_mismo_tamano() -> None:
+    tabletop, libero = (
+        yaml.safe_load((REPO / "configs" / "probe" / f"scenes_{n}.yaml").read_text())
+        for n in ("tabletop", "libero")
+    )
+    tareas = libero["probe"]["tasks"]
+    assert len({t["env_id"] for t in tareas}) == len(tabletop["environment"]["tasks"]) == 13
+    assert len({t["instruction"] for t in tareas}) == 13
+    for clave in ("seeds", "controls"):
+        assert libero["probe"][clave] == tabletop["probe"][clave]
+    for clave in ("image_size",):
+        assert libero["environment"][clave] == tabletop["environment"][clave]
+    assert list(libero["environment"]["cameras"]) == list(tabletop["environment"]["cameras"])
