@@ -25,6 +25,9 @@ VLA_ENV_CONFIG=configs/env/<nombre>.yaml uv run pytest -m heavy \
     packages/vla_env/tests/test_env_from_config.py                 # suites ENV/SRVE de un ambiente
 ```
 
-Ambientes disponibles: `reach` (referencia, sin dependencias) y `libero` (extra `libero`, en
-su propio venv; ver `slurm/libero_env_check.sbatch`). Estado de la implementación: tabla
+Ambientes disponibles: `reach` (referencia, sin dependencias), `libero` (extra `libero`, en
+su propio venv; ver `slurm/libero_env_check.sbatch`) y `maniskill` (ManiSkill3, extra
+`maniskill`, venv `.venv-maniskill`; tareas incluidas y **escenarios propios** en
+`scenarios/maniskill/`; ver la sección "ManiSkill3" del diseño y
+`slurm/maniskill_env_check.sbatch`). Estado de la implementación: tabla
 "Mapa de fases" del plan.

@@ -18,7 +18,7 @@ from vla_env.gym import GymEnvironment
 from vla_env.video import build_recorder
 
 # Grupo opcional de uv que necesita cada adaptador con dependencias.
-EXTRAS = {"libero": "libero"}
+EXTRAS = {"libero": "libero", "maniskill": "maniskill"}
 
 
 def build_environment(config: dict[str, Any]) -> Environment:
@@ -43,10 +43,16 @@ def _build_adapter(config: dict[str, Any]) -> Environment:
             from vla_env.libero import LiberoEnvironment
 
             return LiberoEnvironment(**opciones)
+        if tipo == "maniskill":
+            from vla_env.maniskill import ManiSkillEnvironment
+
+            return ManiSkillEnvironment(**opciones)
     except ImportError as error:
         extra = EXTRAS.get(tipo, tipo)
         raise ImportError(
             f"el ambiente {tipo!r} necesita dependencias opcionales: "
             f"`uv sync --extra {extra}` ({error})"
         ) from error
-    raise ValueError(f"tipo de ambiente desconocido: {tipo!r}. Disponibles: reach, libero")
+    raise ValueError(
+        f"tipo de ambiente desconocido: {tipo!r}. Disponibles: reach, libero, maniskill"
+    )

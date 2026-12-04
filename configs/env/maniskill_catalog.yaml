@@ -1,0 +1,38 @@
+# Catálogo de 10 tareas de ManiSkill3 incluidas en el paquete, para ver qué trae el
+# ambiente (scripts/env_gallery.py) o servirlas todas desde un proceso.
+# Todas con Panda (`panda` o `panda_wristcam`, el robot por defecto de cada tarea) y
+# `pd_ee_delta_pose`: la misma acción 7-D, requisito para convivir en un proceso.
+# Fuera: PushT (`panda_stick`, sin gripper: 6-D) y las que bajan assets (YCB,
+# AssemblingKits, TurnFaucet), porque ManiSkill pide confirmación con input().
+#
+#     sbatch --nodelist=scylla --gres=gpu:2080_ti:1 slurm/maniskill_gallery.sbatch
+server: { address: "tcp://127.0.0.1:5601" }
+environment:
+  type: maniskill
+  control_mode: pd_ee_delta_pose
+  cameras: # la vista general; PegInsertion y PlugCharger traen además hand_camera
+    observation.images.base_0_rgb: base_camera
+  proprio: [agent/qpos, extra/tcp_pose]
+  image_size: 256
+  tasks:
+    - instruction: "pick up the red cube and move it to the goal"
+      env_id: PickCube-v1
+    - instruction: "push the cube to the goal region"
+      env_id: PushCube-v1
+    - instruction: "pull the cube to the goal region"
+      env_id: PullCube-v1
+    - instruction: "use the peg to poke the cube to the goal region"
+      env_id: PokeCube-v1
+    - instruction: "stack the red cube on top of the green cube"
+      env_id: StackCube-v1
+    - instruction: "stack the three cubes into a pyramid"
+      env_id: StackPyramid-v1
+    - instruction: "place the sphere into the bin"
+      env_id: PlaceSphere-v1
+    - instruction: "lift the peg and stand it upright"
+      env_id: LiftPegUpright-v1
+    - instruction: "insert the peg into the hole on the side of the box"
+      env_id: PegInsertionSide-v1
+    - instruction: "plug the charger into the receptacle"
+      env_id: PlugCharger-v1
+  smoke_action: [0, 0, 0, 0, 0, 0, 1]

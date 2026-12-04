@@ -1,0 +1,41 @@
+# Escenario propio de ManiSkill3 para probar una hipótesis: "¿la política toma el
+# cubo del color que pide la instrucción, o siempre el mismo?".
+# El escenario está en scenarios/maniskill/pick_color_cube.py (la plantilla para
+# escribir los tuyos); ver docs/environment/Environment Design.md ("ManiSkill3").
+#
+#     UV_PROJECT_ENVIRONMENT=.venv-maniskill uv run --extra maniskill \
+#         vla-env --config configs/env/maniskill_color_cube.yaml --smoke 20 --save out/cc
+#
+# Cada tarea es una condición del experimento. `kwargs` cambia la escena (y recrea
+# el simulador); `reset_options` cambia el estado inicial y el objetivo (y reusa el
+# simulador). Con la misma semilla, las condiciones parten del mismo sorteo salvo
+# lo que fijen las opciones, así que queda aislada la variable que se prueba.
+#
+# Una tarea se identifica por su instrucción, así que dos condiciones con la MISMA
+# instrucción (p. ej. "el distractor más cerca") van en procesos distintos: otro
+# YAML con sus `reset_options`, otro env_id en Core, y eval_success.py por env_id.
+server: { address: "tcp://127.0.0.1:5601" }
+environment:
+  type: maniskill
+  scene_modules: [scenarios/maniskill/pick_color_cube.py] # rutas desde donde se lanza vla-env
+  control_mode: pd_ee_delta_pose
+  cameras:
+    observation.images.base_0_rgb: base_camera
+  proprio: [agent/qpos, extra/tcp_pose]
+  image_size: 128
+  tasks:
+    # Misma escena (un cubo rojo y uno azul); solo cambian la instrucción y el objetivo.
+    - instruction: "pick up the red cube"
+      env_id: HarnessPickColorCube-v1
+      kwargs: { colors: [[1, 0, 0, 1], [0, 0, 1, 1]] }
+      reset_options: { target: 0 }
+    - instruction: "pick up the blue cube"
+      env_id: HarnessPickColorCube-v1
+      kwargs: { colors: [[1, 0, 0, 1], [0, 0, 1, 1]] }
+      reset_options: { target: 1 }
+    # Control sin distractor: el techo de la tasa de éxito (otra escena: recrea el simulador).
+    - instruction: "pick up the cube"
+      env_id: HarnessPickColorCube-v1
+      kwargs: { colors: [[1, 0, 0, 1]] }
+      max_steps: 100
+  smoke_action: [0, 0, 0, 0, 0, 0, 1] # quieto, gripper abierto

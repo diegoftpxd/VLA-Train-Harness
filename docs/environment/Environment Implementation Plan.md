@@ -37,6 +37,7 @@ desviarse, se actualiza el documento de diseño en el mismo commit.
 | 4 | Learner → Core → `vla-env`, de punta a punta | tests, configs | `slow` | local | ✅ `5a08a46` |
 | 5 | Adaptador LIBERO | `vla_env`, slurm | `fast` + `heavy` | local + cluster | ✅ `64a0a2e`; cluster job 35443 |
 | 6 | Tasa de éxito de π0 en LIBERO | `scripts`, slurm | `fast` + `slow` + cluster | local + cluster | 🟡 local `8c08da5`; VID-06 job 35609; falta EVAL-04 |
+| 7 | Adaptador ManiSkill3 y escenarios propios | `vla_env`, `scenarios/`, slurm | `fast` + `heavy` | local + cluster | ✅ cluster jobs 42332 y 42333 |
 | — | Prerrequisitos de RL sobre LIBERO (solo decisiones) | — | — | — | abierto |
 
 Las fases 1 a 4 se cierran por completo en la máquina de desarrollo (CPU, sin pesos). Las
@@ -437,6 +438,54 @@ real sobre LIBERO, el mismo sbatch lo graba con `LEARNER_CONFIG`/`CHECKPOINT`.
 Commit: `feat(eval): tasa de éxito por Core contra ambientes reales`.
 
 ---
+
+## Fase 7 — Adaptador ManiSkill3 y escenarios propios
+
+Objetivo: un segundo simulador real, ManiSkill3, que además permita escribir situaciones
+propias (escenarios) para probar hipótesis sobre una política. Diseño en
+`Environment Design.md`, sección "ManiSkill3".
+
+### Cambios
+
+- `vla_env/maniskill.py`: `ManiSkillEnvironment(GymEnvironment)` sobre el `CPUGymWrapper`
+  de ManiSkill; mapeo puro sin ManiSkill (`parse_tasks`, `maniskill_images`,
+  `maniskill_proprio`, `load_scene_modules`) y el acceso a ManiSkill detrás de
+  `maniskill_backend()` (import perezoso, reemplazable en los tests).
+- `factory.py`: rama `type: maniskill` y `EXTRAS["maniskill"]`.
+- Extra `maniskill` de `vla-env` (`mani-skill>=3.0.1,<3.1`, `torch`), expuesto en la raíz.
+- `scenarios/maniskill/pick_color_cube.py`: escenario de ejemplo y plantilla
+  (`HarnessPickColorCube-v1`: dos cubos de colores, el objetivo por `reset_options`).
+- `configs/env/maniskill.yaml` (PickCube, PushCube, StackCube) y
+  `configs/env/maniskill_color_cube.yaml` (el escenario de ejemplo).
+- `slurm/maniskill_env_check.sbatch`: smoke y ENV/SRVE `heavy` por cada config.
+
+### Tests
+
+Suite MS (MS-01…12) en `test_env_maniskill.py` (`fast`), contra un ManiSkill falso. Contra
+ManiSkill real: `test_env_from_config.py` (`heavy`) con cada config, desde el sbatch.
+
+### Cierre
+
+- Local: `fast`, ruff y pyright en verde. ✅
+- Cluster: ✅ `slurm/maniskill_env_check.sbatch` entero en `scylla` (RTX 2080 Ti, job 42332,
+  1 min 39 s). Las dos configs: smoke (`spec` con 3 tareas, `action_dim` 7, imagen
+  `(3, 128, 128)` en `[0, 1]`, `proprio` 16-D, ~8–11 ms por paso) y ENV/SRVE `heavy`
+  (23 tests cada una). El escenario de ejemplo se verificó aparte (job 42333): misma semilla
+  da el mismo sorteo; con `target: 1` el azul ocupa el lugar sorteado para el objetivo y el
+  rojo pasa al otro lado; `target_xy`, `distractor_xy` y `goal_xyz` se respetan; `evaluate`
+  da `success`; PickCube, PushCube y StackCube comparten acción 7-D y estado 9 + 7.
+  El venv se instala en el login (`UV_PROJECT_ENVIRONMENT=.venv-maniskill uv sync --extra
+  maniskill`), pero ManiSkill **no corre en el login**: sin Vulkan, SAPIEN se cae
+  (segmentation fault) al crear la primera escena, aun con `render_backend: none`.
+  `ialab-low` exige `--qos=regular`.
+
+### Riesgos
+
+- **Vulkan en el nodo.** SAPIEN necesita el ICD de NVIDIA. Si no lo encuentra, el error
+  sale al crear el primer simulador (en el constructor, antes de abrir el socket).
+- **Dataset para las políticas.** No hay todavía un dataset de ManiSkill convertido a
+  `local`; los nombres de cámara y el `proprio` de las configs siguen la convención de
+  `data/pi0_libero` y habría que ajustarlos al dataset con el que se entrene (MAP).
 
 ## Prerrequisitos para RL sobre LIBERO (fuera de este plan)
 

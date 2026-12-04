@@ -18,6 +18,8 @@ openvla = ["vla-learner[openvla]"]
 pi0 = ["vla-learner[pi0]"]
 # Ambiente LIBERO (proceso vla-env). Corre en su propio venv: ver slurm/libero_env_check.sbatch.
 libero = ["vla-env[libero]"]
+# Ambiente ManiSkill3 (proceso vla-env). Venv propio: ver slurm/maniskill_env_check.sbatch.
+maniskill = ["vla-env[maniskill]"]
 
 # El root es un workspace virtual: no se empaqueta, solo agrupa los paquetes.
 [tool.uv]

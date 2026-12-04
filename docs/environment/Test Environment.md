@@ -151,6 +151,27 @@ y crea el archivo para que el renombrado sea real. El MP4 de verdad lo verifica
 | VID-05 | `record:` en la config arma el grabador (`dir` obligatorio, sin opciones desconocidas); `--record` pisa `record.dir`; un ambiente que no es `GymEnvironment` lo rechaza |
 | VID-06 | Cluster: π0 por Core contra LIBERO deja un MP4 legible por episodio, ninguno incompleto, y tantos `_success` como éxitos cuenta `eval_success.py` |
 
+### ManiSkill3 (MS) — `ManiSkillEnvironment` sin simulador
+
+En `test_env_maniskill.py` (`fast`), contra un ManiSkill falso que entrega lo mismo que el
+`CPUGymWrapper` (numpy sin batch). Lo que necesita SAPIEN (ENV/SRVE contra ManiSkill real)
+lo corre `slurm/maniskill_env_check.sbatch` con `test_env_from_config.py` (`heavy`).
+
+| ID | Qué verifica |
+|---|---|
+| MS-01 | El adaptador sobre el ManiSkill falso pasa ENV completa |
+| MS-02 | `tasks`: vacía, claves desconocidas, sin `instruction`/`env_id`, instrucción repetida o `max_steps` inválido son error; tareas con el mismo `env_id` y `kwargs` comparten la clave del simulador |
+| MS-03 | `proprio` concatena las rutas en el orden pedido (un `bool` pasa a `float`); una ruta inexistente es error y lista las disponibles (sin las imágenes) |
+| MS-04 | Imágenes: `rgb` HWC `uint8` → canónico, sin rotar; un sensor inexistente es error y lista los disponibles |
+| MS-05 | `gym.make` recibe `num_envs=1`, `obs_mode="rgb"`, `control_mode`, `physx_cpu`, el `TimeLimit` desactivado y `sensor_configs` con `image_size` más lo de cada cámara; los `kwargs` de la tarea pisan `make_kwargs`; las claves reservadas son error |
+| MS-06 | Las variantes de una escena comparten simulador y reciben sus `reset_options` (copiadas); otra escena lo recrea y cierra el anterior; la semilla es determinista al alternar variantes |
+| MS-07 | Límite: `max_steps` de la tarea, si no el global, si no el registrado, si no 200; el chunk se trunca ahí |
+| MS-08 | Un `env_id` no registrado es error (sugiere `scene_modules`); una tarea con otro espacio de acciones es error al pasar a ella y su simulador se cierra; `cameras` vacío es error |
+| MS-09 | `scene_modules`: un archivo se importa una sola vez por proceso (por ruta relativa o absoluta) y registra antes de validar; también acepta módulos; un archivo inexistente es `FileNotFoundError` y uno roto es `RuntimeError` (no `ImportError`) |
+| MS-10 | `info["success"]` de ManiSkill da `success`/`terminated`; un `fail` termina sin éxito y corta el chunk |
+| MS-11 | La factory construye `type: maniskill`; sin el extra, el error dice `uv sync --extra maniskill` |
+| MS-12 | `configs/env/maniskill*.yaml` usan solo parámetros del constructor, tareas válidas, una `smoke_action` 7-D y escenarios que existen |
+
 ### Consistencia con el dataset (MAP) — ambientes con dataset de entrenamiento
 
 Una política entrenada con un dataset solo funciona en el ambiente si las observaciones se
@@ -206,7 +227,7 @@ implementación.
 
 | Implementación | ENV | GYM | SRVE | CLI | MAP | ROBOT |
 |---|---|---|---|---|---|---|
-| Simulador sobre `GymEnvironment` (LIBERO, MetaWorld, …) | sí | heredada | sí | — | sí, si hay dataset | — |
+| Simulador sobre `GymEnvironment` (LIBERO, ManiSkill3, MetaWorld, …) | sí | heredada | sí | — | sí, si hay dataset | — |
 | Simulador que implementa `Environment` directo | sí | — (pasa ENV-10/11 por sí mismo) | sí | — | sí, si hay dataset | — |
 | Robot real | sí | — | sí | — | sí | sí |
 | `ReachEnvironment` (referencia) | sí | es la base de GYM (y de VID) | sí | sí | — | — |

@@ -284,6 +284,9 @@ def build_environment(config: dict) -> Environment:
     if tipo == "libero":
         from vla_env.libero import LiberoEnvironment     # grupo opcional `libero`
         return LiberoEnvironment(**{k: v for k, v in config.items() if k != "type"})
+    if tipo == "maniskill":
+        from vla_env.maniskill import ManiSkillEnvironment   # grupo opcional `maniskill`
+        return ManiSkillEnvironment(**{k: v for k, v in config.items() if k != "type"})
     raise ValueError(f"tipo de ambiente desconocido: {tipo!r}")
 ```
 
@@ -405,6 +408,86 @@ LeRobot (`lerobot/pi0_libero_finetuned_v044`, entrenado sobre `HuggingFaceVLA/li
 `observation.images.image` (vista general) e `image2` (muñeca). π0 busca cada imagen por
 esa clave, así que con otro nombre la daría por ausente y la enmascararía.
 
+## ManiSkill3 (tareas incluidas y escenarios propios)
+
+`ManiSkillEnvironment(GymEnvironment)` en `vla_env/maniskill.py`, sobre `mani-skill` 3.0.x
+(extra `maniskill` de `vla_env`, venv propio `.venv-maniskill`). Además de las tareas que
+trae ManiSkill (PickCube, PushCube, StackCube, …), sirve **escenarios propios** escritos
+como tareas de ManiSkill, para armar situaciones a medida y probar una hipótesis sobre una
+política sin tocar `vla_env`.
+
+| Aspecto | Mapeo |
+|---|---|
+| Simulador | `gym.make(env_id, num_envs=1, obs_mode="rgb", sim_backend="physx_cpu", control_mode=...)` envuelto en el `CPUGymWrapper` de ManiSkill (numpy, sin dimensión de batch, API de Gymnasium). Un proceso por `env_id` del harness (E4), sin la vectorización de ManiSkill en GPU. |
+| Tareas | Lista explícita `tasks:`; cada entrada es `instruction` (el texto que ve la política y que se pide en `reset`), `env_id` de ManiSkill, y opcionales `kwargs` (a `gym.make`), `reset_options` (a `env.reset`) y `max_steps`. `spec.tasks` son las instrucciones, en el orden de la config. |
+| Simuladores | Las tareas con el mismo `env_id` y `kwargs` **comparten** el simulador (solo cambian las `reset_options`). Si cambian, se recrea al pasar a esa tarea, como en LIBERO. El primero se crea en el constructor: da el `action_dim` del `spec` y adelanta la descarga de assets al arranque. |
+| Imágenes | `cameras: {canónico: sensor de ManiSkill}`; se toma `sensor_data[sensor]["rgb"]` (`uint8` HWC) y pasa por `to_canonical_image`. No se rota. `image_size` fija ancho y alto de todos los sensores (`sensor_configs`); lo que se diga por cámara en `make_kwargs.sensor_configs` manda. |
+| `proprio` | `proprio:` es una lista de rutas dentro de la observación (por defecto `agent/qpos` + `extra/tcp_pose`, 16-D en Panda), concatenadas en ese orden. Debe coincidir con el estado del dataset de la política. Una ruta inexistente es error y lista las disponibles. |
+| Acción | La del `control_mode` (por defecto `pd_ee_delta_pose`: 7-D en Panda, Δposición + Δrotación + gripper, en el `[-1, 1]` normalizado de ManiSkill, que es la unidad de sus demos). `action_dim` sale del espacio de acciones; todas las tareas de un proceso deben compartirlo. |
+| Éxito | `info["success"]` de ManiSkill (el `evaluate()` de la tarea) → `_success`. ManiSkill termina con éxito **o** con `fail`; la base los distingue por `success`. |
+| Límite | Lo lleva el harness: `max_steps` de la tarea, si no el del bloque, si no el `max_episode_steps` con que se registró el ambiente (o 200). El `TimeLimit` de ManiSkill se desactiva (`max_episode_steps` muy grande) para que no haya dos límites. |
+| `reset(seed)` | `env.reset(seed=seed, options=reset_options)`: ManiSkill siembra con esa semilla el RNG del episodio y `torch` dentro de `_initialize_episode`, así que la misma semilla da el mismo estado inicial. Las opciones se copian en cada reset. |
+| Reservado | `num_envs`, `obs_mode`, `max_episode_steps` y `control_mode` no se aceptan en `kwargs`/`make_kwargs` (los fija el adaptador; `control_mode` va en el bloque). Cualquier otro argumento de `gym.make` sí (`robot_uids`, `render_backend`, `sim_config`, …). |
+| Render | SAPIEN renderiza con Vulkan: en el cluster, un nodo con GPU (`slurm/maniskill_env_check.sbatch`). La física corre en CPU. |
+| Dependencia | `mani-skill>=3.0.1,<3.1` + `torch` (ManiSkill lo usa pero no lo declara). El adaptador no importa `torch`; los escenarios sí. |
+
+```yaml
+# configs/env/maniskill_color_cube.yaml (resumido)
+environment:
+  type: maniskill
+  scene_modules: [scenarios/maniskill/pick_color_cube.py]   # registran sus ambientes
+  control_mode: pd_ee_delta_pose
+  cameras: { observation.images.base_0_rgb: base_camera }
+  proprio: [agent/qpos, extra/tcp_pose]
+  image_size: 128
+  tasks:
+    - instruction: "pick up the red cube"
+      env_id: HarnessPickColorCube-v1
+      kwargs: { colors: [[1, 0, 0, 1], [0, 0, 1, 1]] }   # la escena
+      reset_options: { target: 0 }                        # el estado inicial y el objetivo
+    - instruction: "pick up the blue cube"
+      env_id: HarnessPickColorCube-v1
+      kwargs: { colors: [[1, 0, 0, 1], [0, 0, 1, 1]] }
+      reset_options: { target: 1 }
+  smoke_action: [0, 0, 0, 0, 0, 0, 1]
+```
+
+### Cómo escribir un escenario propio
+
+Un escenario es una tarea de ManiSkill normal, en un `.py` fuera de `vla_env`
+(`scenarios/maniskill/`, versionado con el repo). La plantilla es
+`scenarios/maniskill/pick_color_cube.py`.
+
+1. Una subclase de `BaseEnv` o, más fácil, de una tarea parecida (`PickCubeEnv`,
+   `StackCubeEnv`, …), registrada con `@register_env("MiEscena-v1", max_episode_steps=N)`.
+   Se sobreescribe lo que cambia: `_load_scene` (qué objetos hay), `_initialize_episode`
+   (dónde empiezan), `evaluate` (qué es éxito; debe devolver `"success"`) y, si hace falta,
+   `_default_sensor_configs` (las cámaras).
+2. **Qué va en `kwargs` y qué en `reset_options`.** Lo que cambia la escena (colores,
+   objetos, robot) son argumentos del `__init__` y van en `kwargs`: cambiarlos recrea el
+   simulador. Lo que cambia el estado inicial o el objetivo (posiciones, qué objeto es la
+   meta) se lee de `options` en `_initialize_episode` y va en `reset_options`: las tareas
+   que solo difieren en eso comparten el simulador.
+3. **Determinismo.** Sortear con `torch.rand` o `self._batched_episode_rng`, que ManiSkill
+   siembra con la semilla del `reset`; nunca con `random` ni `np.random` globales. Si no,
+   falla ENV-05/09 y GRPO compara episodios que no partieron igual.
+4. En la config: el archivo en `scene_modules` (ruta desde donde se lanza `vla-env`, o un
+   módulo importable) y una entrada en `tasks` por condición del experimento.
+5. Probarlo como cualquier ambiente: `--smoke` (con `--save` para ver las imágenes) y la
+   suite ENV con `VLA_ENV_CONFIG=<yaml>`; todo junto, `slurm/maniskill_env_check.sbatch`
+   con `ENV_CONFIGS=<yaml>`.
+
+**Una tarea se identifica por su instrucción** (ENV-06: `instruction == task`). Dos
+condiciones que la política debe ver con la **misma** instrucción (por ejemplo "el
+distractor más cerca" contra "el distractor lejos") no pueden convivir en un proceso: van
+en dos YAML con sus `reset_options`, dos procesos `vla-env` y dos `env_id` en Core, y la
+tasa de éxito se mide por separado (`scripts/eval_success.py --env-ids ...`). Con la misma
+semilla, las dos condiciones parten del mismo sorteo salvo lo que fijen las opciones.
+
+Un error dentro de un escenario se informa como `RuntimeError` con el nombre del archivo,
+para no confundirlo con un extra faltante (que da `ImportError` con `uv sync --extra
+maniskill`). Un `env_id` que ningún escenario registró es error al construir.
+
 ## Tests
 
 | Archivo (en `packages/vla_env/tests/`) | Qué prueba | Marca |
@@ -416,6 +499,7 @@ esa clave, así que con otro nombre la daría por ausente y la enmascararía.
 | `test_env_video.py` | Videos (suite VID): cuadro con las cámaras lado a lado, un cuadro por acción, nombre con el resultado, episodio abandonado, que grabar no cambie el resultado, `record:` y `--record` | `fast` |
 | `test_env_arch.py` | `vla_env` no importa `vla_core`, `vla_learner` ni `torch` (salvo perezoso) | `fast` |
 | `test_env_libero.py` | LIBERO sin simulador: mapeo (cuaternión, estado, rotación, tareas), `_LiberoSim` contra un simulador falso, `ensure_libero_config` y la factory sin el extra | `fast` |
+| `test_env_maniskill.py` | ManiSkill3 sin simulador (suite MS): tareas y variantes, mapeo de imágenes y estado, argumentos de `gym.make`, reuso del simulador, límite de pasos, escenarios propios, éxito/fallo, la factory sin el extra, y la suite ENV contra un ManiSkill falso | `fast` |
 | `test_env_map_check.py` | `scripts/check_env_vs_dataset.py` (suite MAP) sobre datos sintéticos | `fast` |
 | `test_env_from_config.py` | Suite ENV contra el ambiente de `VLA_ENV_CONFIG` (cualquier adaptador) | `heavy` |
 

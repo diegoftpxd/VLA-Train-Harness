@@ -28,3 +28,10 @@ runs/
 # Datasets convertidos desde un corpus descargado (p. ej. scripts/prepare_lerobot_local.py).
 # Son datos derivados, grandes y no confiables: se regeneran, no se versionan.
 /data/
+
+# Assets de ManiSkill3 (MS_ASSET_DIR en slurm/maniskill_env_check.sbatch)
+.maniskill/
+.venv-maniskill/
+
+# Datos de la sonda de π0 (banco de escenas y corridas; docs/probe/Probe Design.md)
+/probe/

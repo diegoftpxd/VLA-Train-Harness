@@ -1,0 +1,29 @@
+# Proceso Environment con tareas de ManiSkill3 incluidas en el paquete (Panda,
+# control `pd_ee_delta_pose`, acción 7-D). Ver docs/environment/Environment Design.md
+# (sección "ManiSkill3").
+#
+# Necesita el extra `maniskill` y corre en su PROPIO venv:
+#     UV_PROJECT_ENVIRONMENT=.venv-maniskill uv run --extra maniskill \
+#         vla-env --config configs/env/maniskill.yaml --smoke 20 --save out/maniskill_smoke
+# El render de SAPIEN usa Vulkan: en el cluster, un nodo con GPU. Todo junto, con
+# la suite ENV: sbatch slurm/maniskill_env_check.sbatch
+#
+# Escenarios propios (para probar una hipótesis): configs/env/maniskill_color_cube.yaml
+server: { address: "tcp://127.0.0.1:5601" }
+environment:
+  type: maniskill
+  control_mode: pd_ee_delta_pose
+  cameras: # nombre canónico -> sensor de ManiSkill
+    observation.images.base_0_rgb: base_camera
+  proprio: [agent/qpos, extra/tcp_pose] # 9 + 7 = 16-D en Panda
+  image_size: 128
+  tasks: # todas con el mismo espacio de acciones (un proceso = un action_dim)
+    - instruction: "pick up the red cube and move it to the goal"
+      env_id: PickCube-v1
+    - instruction: "push the cube to the goal region"
+      env_id: PushCube-v1
+    - instruction: "stack the red cube on top of the green cube"
+      env_id: StackCube-v1
+  smoke_action: [0, 0, 0, 0, 0, 0, 1] # quieto, gripper abierto
+  # make_kwargs: { render_backend: gpu }   # cualquier otro argumento de gym.make
+  # record: { dir: out/videos, fps: 20 }
