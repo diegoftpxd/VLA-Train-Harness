@@ -461,3 +461,40 @@ def test_prbgrid08_config_openpi_es_la_de_pi0_base() -> None:
     assert {**openpi["policy"], "pretrained": None} == {**base["policy"], "pretrained": None}
     sin_estado = {k: v for k, v in openpi["probe"].items() if k != "state_stats"}
     assert sin_estado == base["probe"]
+
+
+def _script(nombre: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(nombre, REPO / "scripts" / f"{nombre}.py")
+    assert spec is not None and spec.loader is not None
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    return modulo
+
+
+def test_prbgrid09_empaquetado_sin_perdida(tmp_path: Path) -> None:
+    run, banco = tmp_path / "run", tmp_path / "scenes"
+    (run / "records").mkdir(parents=True)
+    banco.mkdir()
+    filas = []
+    for s in range(2):
+        imagen = np.full((2, 2, 3), s, np.uint8)
+        np.savez(banco / f"e{s}.npz", **{"image.a": imagen})  # pyright: ignore[reportArgumentType]
+        for i in range(3):
+            archivo = f"records/{s}{i}.npz"
+            arreglos = {"image.b": imagen, "emb.vision.x": np.ones(4) * s, "action_raw": s + i}
+            np.savez(run / archivo, **arreglos)  # pyright: ignore[reportArgumentType]
+            filas.append({"scene_id": f"e{s}", "instruction": f"t{i}", "file": archivo})
+    (run / "records.jsonl").write_text("".join(json.dumps(f) + "\n" for f in filas))
+    for nombre in ("run.json", "summary.json"):
+        (run / nombre).write_text("{}")
+    _script("probe_pack").pack_run(run, banco, tmp_path / "out")
+    vision = np.load(tmp_path / "out" / "vision.npz")
+    assert vision["escena.emb.vision.x"].shape == (2, 4)
+    assert np.load(tmp_path / "out" / "resto.npz")["action_raw"].tolist() == [[0, 1, 2], [1, 2, 3]]
+
+
+def test_prbgrid10_descomposicion_de_varianza() -> None:
+    shares = _script("probe_compare").shares
+    escena, texto = np.arange(4.0)[:, None, None], np.arange(3.0)[None, :, None]
+    assert np.allclose(shares(np.broadcast_to(escena, (4, 3, 2))), (100, 0, 0))
+    assert np.allclose(shares(np.broadcast_to(texto, (4, 3, 2))), (0, 100, 0))

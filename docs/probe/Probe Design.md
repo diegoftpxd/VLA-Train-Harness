@@ -373,8 +373,10 @@ texto, el punto estaría mal ubicado.
 
 Primera lectura, sobre las 975 llamadas y con una sola semilla de ruido por escena. Cada
 celda dice qué porcentaje de la variación explica **la escena / la instrucción / la
-combinación de ambas** (descomposición de varianza a dos vías). El cálculo fue un
-script de una vez, fuera del repo: el análisis formal es la fase 4.
+combinación de ambas** (descomposición de varianza a dos vías). Los datos y la
+tabla completa están en `results/probe/` (empaquetados sin pérdida con
+`scripts/probe_pack.py`; tabla de `scripts/probe_compare.py`). Las similitudes y
+proyecciones siguen en la fase 4.
 
 | Punto | π0 base (job 42363) | π0 LIBERO, openpi (job 43219) |
 |---|---|---|

@@ -1,0 +1,7 @@
+{
+ "calls": 975,
+ "scenes": 65,
+ "instructions": 15,
+ "s_per_scene_mean": 10.507,
+ "max_memory_gib": 8.41
+}

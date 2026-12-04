@@ -1,0 +1,77 @@
+[
+ {
+  "instruction": "pick up the red cube and move it to the goal",
+  "env_id": "PickCube-v1",
+  "kind": "task"
+ },
+ {
+  "instruction": "pick up the object and move it to the goal",
+  "env_id": "PickSingleYCB-v1",
+  "kind": "task"
+ },
+ {
+  "instruction": "push the cube to the goal region",
+  "env_id": "PushCube-v1",
+  "kind": "task"
+ },
+ {
+  "instruction": "pull the cube to the goal region",
+  "env_id": "PullCube-v1",
+  "kind": "task"
+ },
+ {
+  "instruction": "use the peg to poke the cube to the goal region",
+  "env_id": "PokeCube-v1",
+  "kind": "task"
+ },
+ {
+  "instruction": "use the l-shaped tool to pull the cube closer",
+  "env_id": "PullCubeTool-v1",
+  "kind": "task"
+ },
+ {
+  "instruction": "stack the red cube on top of the green cube",
+  "env_id": "StackCube-v1",
+  "kind": "task"
+ },
+ {
+  "instruction": "stack the three cubes into a pyramid",
+  "env_id": "StackPyramid-v1",
+  "kind": "task"
+ },
+ {
+  "instruction": "place the sphere into the bin",
+  "env_id": "PlaceSphere-v1",
+  "kind": "task"
+ },
+ {
+  "instruction": "lift the peg and stand it upright",
+  "env_id": "LiftPegUpright-v1",
+  "kind": "task"
+ },
+ {
+  "instruction": "insert the peg into the hole on the side of the box",
+  "env_id": "PegInsertionSide-v1",
+  "kind": "task"
+ },
+ {
+  "instruction": "plug the charger into the receptacle",
+  "env_id": "PlugCharger-v1",
+  "kind": "task"
+ },
+ {
+  "instruction": "push the ball so it rolls to the goal region",
+  "env_id": "RollBall-v1",
+  "kind": "task"
+ },
+ {
+  "instruction": "",
+  "env_id": null,
+  "kind": "control"
+ },
+ {
+  "instruction": "sing a song",
+  "env_id": null,
+  "kind": "control"
+ }
+]

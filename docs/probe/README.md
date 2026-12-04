@@ -27,3 +27,5 @@ ARGS="--max-scenes 3 --max-instructions 3" sbatch ... slurm/probe_pi0.sbatch  # 
 PROBE_CONFIG=configs/probe/pi0_libero_openpi.yaml OUT=probe/runs/pi0_libero_openpi-tabletop \
     sbatch --nodelist=scylla --gres=gpu:2080_ti:1 slurm/probe_pi0.sbatch
 ```
+
+Resultados (datos y tabla): [`results/probe/`](../../results/probe/README.md).
