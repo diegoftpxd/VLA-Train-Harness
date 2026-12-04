@@ -19,9 +19,10 @@ antes del commit del código.
 
 ```python
 import json, numpy as np
+
 d = "results/probe/pi0_base-tabletop"
 grid = json.load(open(f"{d}/grid.json"))
-x = np.load(f"{d}/vlm_final.npz")["emb.vlm_final.all"]   # [65, 15, 2048]
+x = np.load(f"{d}/vlm_final.npz")["emb.vlm_final.all"]  # [65, 15, 2048]
 s, i = grid["scenes"].index("PickCube-v1_s2"), grid["instructions"].index("sing a song")
-x[s, i]                                                  # un vector de 2048
+x[s, i]  # un vector de 2048
 ```
