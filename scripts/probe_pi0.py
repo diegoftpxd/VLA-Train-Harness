@@ -83,7 +83,8 @@ def call_metas(escena: dict[str, Any], pool: list[dict[str, Any]]) -> list[dict[
             "instruction": p["instruction"],
             "instruction_env_id": p.get("env_id"),
             "instruction_kind": p.get("kind", "task"),
-            "matched": p["instruction"] == escena["scene_task"],
+            "matched": p["instruction"] == escena["scene_task"]
+            or escena["env_id"] in p.get("env_ids", ()),
         }
         for p in pool
     ]

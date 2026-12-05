@@ -35,3 +35,6 @@ runs/
 
 # Datos de la sonda de π0 (banco de escenas y corridas; docs/probe/Probe Design.md)
 /probe/
+
+# LIBERO-PRO: copia fijada fuera de uv (docs/probe/Probe Design.md)
+/.libero_pro/

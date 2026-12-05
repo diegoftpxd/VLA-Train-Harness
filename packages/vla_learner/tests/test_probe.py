@@ -515,3 +515,108 @@ def test_prbgrid11_comparacion_por_prefijo(tmp_path: Path) -> None:
     assert "2 escenas, 1 textos" in compare(tmp_path, "a_")
     with pytest.raises(ValueError, match="ninguna escena"):
         compare(tmp_path, "z_")
+
+
+# -- LIBERO-PRO (scripts/probe_libero_pro.py) ---------------------------------
+
+
+def test_prbpro01_matched_por_env_id(probe_pi0: ModuleType) -> None:
+    """Con la instrucción reescrita, la propia se reconoce por ``env_ids``."""
+    pool = [
+        {"instruction": "hacé A", "env_id": "A-v1", "env_ids": ["A-v1", "B-v1"], "kind": "task"},
+        {"instruction": "", "env_id": None, "kind": "control"},
+    ]
+    escena = {**ESCENAS[2], "scene_task": "hacé A"}  # B-v1_s0 comparte la instrucción
+    assert [m["matched"] for m in probe_pi0.call_metas(escena, pool)] == [True, False]
+
+
+def test_prbpro02_language_como_libero() -> None:
+    pro = _script("probe_libero_pro")
+    assert (
+        pro.language_from_filename("put_the_bowl_on_the_stove.bddl") == "put the bowl on the stove"
+    )
+    assert (
+        pro.language_from_filename("KITCHEN_SCENE3_turn_on_the_stove.bddl") == "turn on the stove"
+    )
+    assert pro.language_from_filename("LIVING_ROOM_SCENE10_pick_it.bddl") == "pick it"
+    assert (
+        pro.bddl_language("(define\n  (:language Put the  plate\n on it)\n)")
+        == "put the plate on it"
+    )
+    assert (
+        pro.suite_of("libero_goal_1") == "libero_goal"
+        and pro.suite_of("libero_10_8") == "libero_10"
+    )
+
+
+def _banco(tmp_path: Path) -> tuple[Path, Path]:
+    banco, hf = tmp_path / "banco", tmp_path / "hf"
+    banco.mkdir()
+    escenas = [
+        {
+            "scene_id": f"libero_goal_{i}_s0",
+            "env_id": f"libero_goal_{i}",
+            "scene_task": t,
+            "seed": 0,
+        }
+        for i, t in ((1, "put the bowl on the stove"), (2, "put the plate on the stove"))
+    ]
+    (banco / "scenes.jsonl").write_text("".join(json.dumps(e) + "\n" for e in escenas))
+    pool = [
+        {"instruction": e["scene_task"], "env_id": e["env_id"], "kind": "task"} for e in escenas
+    ] + [{"instruction": "", "env_id": None, "kind": "control"}]
+    (banco / "instructions.json").write_text(json.dumps(pool))
+    for e in escenas:
+        np.savez(banco / f"{e['scene_id']}.npz", proprio=np.zeros(8))
+    carpeta = hf / "bddl_files" / "libero_goal_task"
+    carpeta.mkdir(parents=True)
+    for nombre in ("put_the_bowl_on_the_stove", "put_the_plate_on_the_stove"):
+        (carpeta / f"{nombre}.bddl").write_text("(define (:language Put the cream cheese on it))")
+    return banco, hf
+
+
+def test_prbpro03_derive_cambia_el_pool_y_junta_repetidas(tmp_path: Path) -> None:
+    banco, hf = _banco(tmp_path)
+    pool = _script("probe_libero_pro").derive(banco, tmp_path / "out", "task", hf)
+    assert [p["instruction"] for p in pool] == ["put the cream cheese on it", ""]
+    assert pool[0]["env_ids"] == ["libero_goal_1", "libero_goal_2"]
+    escenas = [json.loads(x) for x in (tmp_path / "out" / "scenes.jsonl").read_text().splitlines()]
+    assert {e["scene_task"] for e in escenas} == {"put the cream cheese on it"}
+    assert escenas[0]["original_task"] == "put the bowl on the stove"
+    assert (tmp_path / "out" / "libero_goal_2_s0.npz").exists()
+
+
+def test_prbpro04_derive_sin_bddl_es_error(tmp_path: Path) -> None:
+    banco, hf = _banco(tmp_path)
+    (hf / "bddl_files" / "libero_goal_task" / "put_the_bowl_on_the_stove.bddl").unlink()
+    with pytest.raises(ValueError, match="0 bddl"):
+        _script("probe_libero_pro").derive(banco, tmp_path / "out", "task", hf)
+
+
+def test_prbpro05_estados_iniciales_solo_numpy(tmp_path: Path) -> None:
+    """La revisión estática acepta un arreglo de numpy y rechaza cualquier otro import."""
+    import os
+    import pickle
+    import zipfile
+
+    pro = _script("probe_libero_pro")
+    bueno = tmp_path / "ok" / "a.pruned_init"
+    bueno.parent.mkdir()
+    with zipfile.ZipFile(bueno, "w") as z:
+        z.writestr("archive/data.pkl", pickle.dumps(np.zeros((2, 3)), protocol=4))
+    assert pro.check_init_files(bueno.parent) == 1
+    malo = tmp_path / "malo" / "b.pruned_init"
+    malo.parent.mkdir()
+    with zipfile.ZipFile(malo, "w") as z:
+        z.writestr("archive/data.pkl", pickle.dumps(os.getcwd, protocol=2))
+    with pytest.raises(SystemExit, match="importa"):
+        pro.check_init_files(malo.parent)
+
+
+def test_prbpro06_fetch_solo_bddl_e_init_de_las_suites() -> None:
+    wanted = _script("probe_libero_pro").wanted
+    assert wanted("bddl_files/libero_goal_swap/put_the_bowl_on_the_stove.bddl")
+    assert wanted("init_files/libero_10_lan/KITCHEN_SCENE3_x.pruned_init")
+    assert not wanted("bddl_files/01_libero_goal_x/a.bddl")
+    assert not wanted("bddl_files/libero_goal_swap/sub/a.bddl")
+    assert not wanted("README.md")

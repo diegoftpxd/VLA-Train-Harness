@@ -336,6 +336,7 @@ sbatch slurm/probe_pi0.sbatch             # → probe/runs/<job>/
 | PRB-HOOK | Cada hook del backbone se dispara una vez por llamada (no en los pasos de denoising); los hooks se retiran al terminar | `fast` |
 | PRB-INV | `emb.vision` no cambia al cambiar la instrucción (igualdad exacta en la misma escena) | `fast` + `heavy` |
 | PRB-GRID | La grilla recorre escenas × instrucciones con `matched` correcto, y los cortes `--scenes`/`--instructions` | `fast` |
+| PRB-PRO | LIBERO-PRO: `matched` por `env_ids`, el `language` como lo deriva LIBERO, el pool de `lan`/`task` (con instrucciones repetidas juntas) y la revisión estática de los estados iniciales | `fast` |
 | PRB-REAL | Con π0 real: formas de cada punto, `L = 816`, tiempo por llamada, memoria | `heavy` (cluster) |
 
 PRB-INV además valida que los hooks capturan lo que dicen: si `vision` cambiara con el
@@ -361,6 +362,8 @@ texto, el punto estaría mal ubicado.
    con el texto, la acción es finita con forma `[50, 32]`. Grilla completa: job 42363
    (975 llamadas, 13 min, 8,41 GiB de pico).
    Con modelos ajustados a LIBERO: jobs 43103 (descartado) y 43219 (ver "Resultados").
+   En escenas de LIBERO: jobs 43364/43366/43367. En LIBERO-PRO: bancos 43510–43512,
+   corridas 43527–43534 (`yodaxico`).
 4. **Análisis** *(pendiente)*: `scripts/probe_analysis.py` con matrices de similitud
    coseno (escena × instrucción), proyección PCA/UMAP por punto de sonda, y la distancia
    entre acciones generadas. **Centrar antes de comparar:** en el corte chico, los
@@ -429,6 +432,85 @@ instrucciones entre ManiSkill y LIBERO, así que no se separa el efecto de cada 
 `libero_goal` las escenas se parecen mucho entre sí, lo que baja la parte de la escena por
 construcción; las instrucciones son 13 de 40; es una sola semilla de ruido; y
 estas tareas probablemente están en los datos con que se ajustó el modelo.
+
+### En LIBERO-PRO
+
+[LIBERO-PRO](https://github.com/Zxy-MLlab/LIBERO-PRO) perturba las tareas de LIBERO. Se
+usaron cuatro perturbaciones, **una grilla por perturbación** con las mismas 13 tareas ×
+5 semillas, los mismos 2 controles y los mismos dos modelos:
+
+| Grilla | Imagen | Instrucciones |
+|---|---|---|
+| `object` | objetos con otro aspecto (otro color u otro modelo) | las de LIBERO |
+| `swap` | objetos intercambiados de lugar | las de LIBERO |
+| `lan` | la de LIBERO | reescritas con otras palabras (`(:language ...)` del bddl perturbado) |
+| `task` | la de LIBERO | otra tarea en la misma escena |
+
+Como los `scene_id`, el ruido por escena y el estado del robot son los de LIBERO, cada
+llamada perturbada tiene una gemela en `results/probe_libero/`. Datos y análisis:
+`results/probe_libero_pro/` y `notebooks/probe_libero_pro_analisis.ipynb`.
+
+Distancia de cada llamada a su gemela de LIBERO, dividida por la de un cambio real
+(otra instrucción de tarea; en la imagen, otra tarea de la misma suite):
+
+| Perturbación | `vlm_final.all`, base | `vlm_final.all`, LIBERO | acción, base | acción, LIBERO |
+|---|---|---|---|---|
+| objetos | 0,74 | 0,82 | 0,42 | 0,53 |
+| posiciones | 0,96 | 0,89 | 0,55 | 0,62 |
+| instrucción reescrita | 0,60 | **0,22** | 0,67 | **0,27** |
+| tarea nueva | 0,65 | 0,57 | 0,65 | 0,52 |
+
+- **π0 LIBERO reconoce las paráfrasis:** la original es la instrucción más cercana el
+  98,5 % de las veces en `vlm_final.all` (π0 base: 73 %).
+- **Pero a menudo no nota la tarea nueva.** En el 48 % de los casos, su acción con la tarea
+  nueva queda más cerca de la de la tarea vieja que de cualquier otra (al azar: 7,7 %). Con
+  "turn off the stove", "open the bottom drawer" o "put the left moka pot on the stove" da
+  casi la acción de la tarea original (relativa 0,06–0,10).
+- **π0 base no separa paráfrasis de tarea nueva:** las dos lo mueven ~0,65.
+- **Perturbar la escena no cambia cuánto pesa el texto:** la razón instrucción/imagen de
+  π0 LIBERO en `vlm_final.all` pasa de 1,33 a 1,39 (objetos) y 1,41 (posiciones).
+
+Es la acción del primer chunk, no el éxito en el ambiente.
+
+**Instalación fuera de uv.** LIBERO-PRO no entra en el lock: su código queda fijado al
+commit `eafdb809` en `.libero_pro/code`, y los bddl y estados iniciales de las
+perturbaciones al revision `c86fc3b8` del dataset `zhouxueyang/LIBERO-Pro`, en
+`.libero_pro/hf` (ignorados por git; pasos en `docs/probe/README.md`).
+`scripts/probe_libero_pro.py setup` arma, sin importar LIBERO:
+
+- una raíz por perturbación de escena (`object`, `swap` y `orig` como control) donde cada
+  suite (`libero_goal`, …) apunta a los archivos perturbados, con su `config.yaml` de LIBERO.
+  Así el ambiente `type: libero` de siempre carga la escena perturbada con los mismos
+  `env_id`;
+- un paquete `libero` (`.libero_pro/py`) que ejecuta el `__init__` de LIBERO-PRO y toma sus
+  submódulos del clon, con dos ajustes para el venv de `vla_env`: `gym` → `gymnasium` (como
+  hf-libero) y `get_assets_path` (lo usa `LiberoEnvironment`).
+
+**Estados iniciales.** LIBERO los lee con `torch.load` y `weights_only=False`, o sea, como
+pickles. Los de LIBERO-PRO vienen de un tercero. Por eso `setup` los revisa sin cargarlos
+(`pickletools`) y corta si alguno importa algo más que lo necesario para armar un arreglo
+de numpy (PRB-PRO-05). Pasan los 200 archivos. Recién entonces el sbatch deja que
+torch ≥ 2.6 los cargue (`TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1`).
+
+**Bancos.** `object` y `swap` se renderizan con
+`PERT=<p> sbatch slurm/probe_scenes_libero_pro.sbatch` (jobs 43510–43512, `hydra`).
+`orig` es el control: con el código de LIBERO-PRO y los archivos originales, 53 de las
+65 escenas son idénticas bit a bit al banco de LIBERO. En las otras 12 cambian como
+mucho 6 valores de pixel, en 1 nivel de 255 (render de otra GPU). `lan` y `task` copian
+el banco de LIBERO y cambian solo el pool (`probe_libero_pro.py derive`). En `task`, dos
+tareas de `libero_spatial` (3 y 7) reciben la misma tarea nueva. Como π0 no puede
+distinguirlas, quedan en una sola instrucción con los dos `env_ids`, y esa grilla tiene
+14 columnas. `matched` reconoce la instrucción propia también por `env_ids` (PRB-PRO-01).
+
+**GPU.** Las corridas fueron en `yodaxico` (GTX 1080 Ti, `bfloat16`; jobs 43527–43534):
+
+- `scylla` y `hydra` tenían CUDA roto: `cuInit` devolvía 999 con el driver 610 / 580;
+- π0 no cupo en los 8 GB de `ventress` (OOM).
+
+Antes se comparó un corte chico de LIBERO contra la corrida original de la 2080 Ti
+(job 43526). Los embeddings dieron idénticos bit a bit. La acción se movió el 0,2 % de lo
+que se mueve al cambiar de instrucción. Las grillas se comparan directamente con
+`results/probe_libero/`.
 
 ### Modelo descartado
 
